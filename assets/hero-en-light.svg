@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="craft-preflight: Pre-ship font license and visual QA agent skills with zero-dependency scanners">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="craft-preflight: Two pre-ship QA skills with zero-dependency scanners">
   <rect width="1280" height="640" fill="#F8F9FA"/>
 
   <!-- Precision architectural frame & registration marks -->
@@ -10,95 +10,102 @@
 
   <!-- Header -->
   <text x="72" y="95" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="28" font-weight="700" letter-spacing="-0.6">craft-preflight</text>
-  <text x="348" y="93" fill="#52525B" font-family="'Inter', system-ui, sans-serif" font-size="14.5" font-weight="400">Pre-Ship Font License &amp; Visual QA Agent Skills</text>
+  <text x="348" y="93" fill="#52525B" font-family="'Inter', system-ui, sans-serif" font-size="14.5" font-weight="400">Two Pre-Ship QA Skills with Zero-Dependency Scanners</text>
   <rect x="1076" y="74" width="132" height="26" rx="2" fill="#FFFFFF" stroke="#111214" stroke-opacity="0.18" stroke-width="1"/>
   <text x="1142" y="91" text-anchor="middle" fill="#27272A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" letter-spacing="0.8">0 DEPS · MIT</text>
 
-  <!-- LEFT: 01 / preflight-fonts -->
+  <!-- LEFT: 01 / preflight-fonts (Open typographic anatomy + optical license filter) -->
   <text x="76" y="164" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="600" letter-spacing="0.8">01 / preflight-fonts</text>
   <text x="606" y="164" text-anchor="end" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5">TYPE · LICENSE AUDIT</text>
 
-  <!-- Type anatomy specimen box -->
-  <rect x="76" y="198" width="188" height="206" fill="#FFFFFF" stroke="#111214" stroke-opacity="0.18" stroke-width="1"/>
-  <line x1="76" y1="272" x2="264" y2="272" stroke="#0F766E" stroke-opacity="0.38" stroke-width="1" stroke-dasharray="3 4"/>
-  <line x1="76" y1="291" x2="264" y2="291" stroke="#111214" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="3 4"/>
-  <line x1="76" y1="342" x2="264" y2="342" stroke="#0F766E" stroke-opacity="0.6" stroke-width="1"/>
-  <text x="86" y="266" fill="#0F766E" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9">CAP</text>
-  <text x="86" y="287" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9">X-H</text>
-  <text x="86" y="356" fill="#0F766E" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9">BASE</text>
-  <text x="184" y="342" text-anchor="middle" fill="#111214" font-family="'Inter', system-ui, sans-serif" font-size="96" font-weight="600" letter-spacing="-3">Aa</text>
-  <text x="170" y="390" text-anchor="middle" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">OFL-1.1 / APACHE-2.0</text>
+  <!-- Subtle blueprint construction grid -->
+  <g transform="translate(18, 0)">
+    <line x1="88" y1="247" x2="364" y2="247" stroke="#111214" stroke-opacity="0.10" stroke-dasharray="3 5"/>
+    <line x1="88" y1="276" x2="364" y2="276" stroke="#111214" stroke-opacity="0.10" stroke-dasharray="3 5"/>
+    <line x1="88" y1="364" x2="364" y2="364" stroke="#111214" stroke-opacity="0.22"/>
+    <line x1="118" y1="210" x2="118" y2="394" stroke="#111214" stroke-opacity="0.12" stroke-dasharray="2 4"/>
+    <line x1="336" y1="210" x2="336" y2="394" stroke="#0F766E" stroke-opacity="0.25" stroke-dasharray="2 4"/>
 
-  <!-- License decision matrix rows -->
-  <rect x="284" y="198" width="322" height="58" fill="#FFFFFF" stroke="#0F766E" stroke-opacity="0.5" stroke-width="1.2"/>
-  <circle cx="304" cy="227" r="4" fill="#0F766E"/>
-  <text x="318" y="223" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600">Inter / Noto Sans SC</text>
-  <text x="318" y="242" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">OFL-1.1 · commercial safe</text>
-  <rect x="536" y="216" width="56" height="22" rx="2" fill="#0F766E" fill-opacity="0.1"/>
-  <text x="564" y="231" text-anchor="middle" fill="#0F766E" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600">PASS</text>
+    <!-- Sculptural open Aa specimen -->
+    <text x="226" y="364" text-anchor="middle" fill="#111214" font-family="'Inter', system-ui, sans-serif" font-size="162" font-weight="600" letter-spacing="-7">Aa</text>
 
-  <rect x="284" y="272" width="322" height="58" fill="#FFFFFF" stroke="#111214" stroke-opacity="0.18" stroke-width="1"/>
-  <circle cx="304" cy="301" r="4" fill="#B45309"/>
-  <text x="318" y="297" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600">Alibaba PuHuiTi 3.0</text>
-  <text x="318" y="316" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">vendor EULA · verify version</text>
-  <rect x="526" y="290" width="66" height="22" rx="2" fill="#B45309" fill-opacity="0.1"/>
-  <text x="559" y="305" text-anchor="middle" fill="#B45309" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600">VERIFY</text>
+    <!-- Precision caliper handles on cap-height & baseline -->
+    <line x1="88" y1="247" x2="132" y2="247" stroke="#0F766E" stroke-width="1.4"/>
+    <circle cx="132" cy="247" r="3.5" fill="#0F766E"/>
+    <line x1="322" y1="364" x2="364" y2="364" stroke="#0F766E" stroke-width="1.4"/>
+    <circle cx="322" cy="364" r="3.5" fill="#0F766E"/>
+    <circle cx="118" cy="364" r="4" fill="#F8F9FA" stroke="#111214" stroke-width="1.7"/>
+    <text x="90" y="239" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">cap</text>
+    <text x="90" y="382" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10">base</text>
 
-  <rect x="284" y="346" width="322" height="58" fill="#FFFFFF" stroke="#B91C1C" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <circle cx="304" cy="375" r="4" fill="#B91C1C"/>
-  <text x="318" y="371" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600">Proxima Nova / YaHei</text>
-  <text x="318" y="390" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">paid / proprietary · swap</text>
-  <rect x="530" y="364" width="62" height="22" rx="2" fill="#B91C1C" fill-opacity="0.1"/>
-  <text x="561" y="379" text-anchor="middle" fill="#B91C1C" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="600">BLOCK</text>
+    <!-- Right-side pure diagrammatic 3-tier license spectrum (zero cards/pills) -->
+    <line x1="398" y1="234" x2="398" y2="378" stroke="#111214" stroke-opacity="0.18" stroke-width="1"/>
+
+    <!-- Tier 1: OFL open (crisp ink + teal anchor) -->
+    <line x1="398" y1="252" x2="554" y2="252" stroke="#111214" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="398" cy="252" r="4" fill="#0F766E"/>
+    <circle cx="554" cy="252" r="4" fill="#111214"/>
+    <text x="412" y="242" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600">OFL · open</text>
+
+    <!-- Tier 2: EULA verify (dashed hairline + hollow node) -->
+    <line x1="398" y1="306" x2="514" y2="306" stroke="#111214" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="4 4"/>
+    <circle cx="398" cy="306" r="4" fill="#F8F9FA" stroke="#111214" stroke-width="1.5"/>
+    <circle cx="514" cy="306" r="3.5" fill="#F8F9FA" stroke="#52525B" stroke-width="1.4"/>
+    <text x="412" y="296" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11">EULA · verify</text>
+
+    <!-- Tier 3: Paid / embedded blocked (severed line + cross mark) -->
+    <line x1="398" y1="360" x2="466" y2="360" stroke="#111214" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="3 4"/>
+    <circle cx="398" cy="360" r="3.5" fill="#F8F9FA" stroke="#71717A" stroke-width="1.3"/>
+    <path d="M472 354 L484 366 M484 354 L472 366" stroke="#111214" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="412" y="350" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11">paid · blocked</text>
+  </g>
 
   <text x="76" y="466" fill="#18181B" font-family="'Inter', system-ui, sans-serif" font-size="15.5" font-weight="500">Audit font stacks, @font-face &amp; binaries against OFL whitelist</text>
   <text x="76" y="492" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5">scanner: scan-fonts.mjs</text>
 
-  <!-- RIGHT: 02 / preflight-visual -->
+  <!-- RIGHT: 02 / preflight-visual (Drifting blocks -> Calibrated 3-tier Swiss blueprint stack) -->
   <text x="676" y="164" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="600" letter-spacing="0.8">02 / preflight-visual</text>
   <text x="1202" y="164" text-anchor="end" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5">CANVAS · VISUAL QA</text>
 
-  <!-- Blueprint UI canvas inspection caliper -->
-  <rect x="692" y="198" width="496" height="128" fill="#FFFFFF" stroke="#111214" stroke-opacity="0.2" stroke-width="1"/>
-  <!-- Alignment guide rails -->
-  <line x1="720" y1="190" x2="720" y2="334" stroke="#0F766E" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 3"/>
-  <line x1="1160" y1="190" x2="1160" y2="334" stroke="#0F766E" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 3"/>
-  <!-- Safe margin caliper tick -->
-  <line x1="692" y1="216" x2="720" y2="216" stroke="#0F766E" stroke-width="1.2"/>
-  <text x="706" y="211" text-anchor="middle" fill="#0F766E" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9">24</text>
+  <!-- Left sub-diagram: drifting, uneven, low-contrast blocks (no outer cage) -->
+  <g fill="none" stroke="#111214" stroke-opacity="0.26" stroke-width="1.2">
+    <rect x="698" y="232" width="124" height="30" fill="#FFFFFF" stroke-dasharray="4 4"/>
+    <line x1="712" y1="247" x2="778" y2="247" stroke="#111214" stroke-opacity="0.20" stroke-width="2"/>
+    <rect x="722" y="276" width="134" height="36" fill="#111214" fill-opacity="0.10" stroke-opacity="0.22"/>
+    <line x1="738" y1="294" x2="820" y2="294" stroke="#111214" stroke-opacity="0.24" stroke-width="2"/>
+    <rect x="706" y="334" width="96" height="24" fill="#FFFFFF" stroke-dasharray="3 3"/>
+    <line x1="720" y1="346" x2="774" y2="346" stroke="#111214" stroke-opacity="0.16" stroke-width="2"/>
+  </g>
+  <text x="774" y="408" text-anchor="middle" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11">drifting · low contrast</text>
 
-  <!-- Crisp SVG icon container -->
-  <rect x="720" y="226" width="44" height="44" rx="4" fill="#F8F9FA" stroke="#111214" stroke-width="1.3"/>
-  <circle cx="742" cy="248" r="10" fill="none" stroke="#111214" stroke-width="1.6"/>
-  <path d="M737 248 L741 252 L748 244" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Title & body wireframe bars -->
-  <rect x="780" y="232" width="168" height="11" rx="1" fill="#111214"/>
-  <rect x="780" y="253" width="214" height="8" rx="1" fill="#111214" fill-opacity="0.32"/>
+  <!-- Transition arrow -->
+  <line x1="884" y1="302" x2="946" y2="302" stroke="#111214" stroke-width="1.6"/>
+  <path d="M 939 296 L 948 302 L 939 308" fill="none" stroke="#111214" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- Hit-target caliper box >= 44px -->
-  <rect x="1044" y="226" width="116" height="44" rx="3" fill="#111214"/>
-  <text x="1102" y="252" text-anchor="middle" fill="#FFFFFF" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600">44px TARGET</text>
-  <line x1="1172" y1="226" x2="1172" y2="270" stroke="#0F766E" stroke-width="1.2"/>
-  <line x1="1168" y1="226" x2="1176" y2="226" stroke="#0F766E" stroke-width="1.2"/>
-  <line x1="1168" y1="270" x2="1176" y2="270" stroke="#0F766E" stroke-width="1.2"/>
+  <!-- Right sub-diagram: 3-tier calibrated Swiss stack aligned on crisp vertical rails -->
+  <line x1="980" y1="202" x2="980" y2="390" stroke="#0F766E" stroke-opacity="0.34" stroke-width="1" stroke-dasharray="3 4"/>
+  <line x1="1182" y1="202" x2="1182" y2="390" stroke="#0F766E" stroke-opacity="0.34" stroke-width="1" stroke-dasharray="3 4"/>
 
-  <!-- Canvas status tags -->
-  <text x="720" y="306" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">ALIGN ✓</text>
-  <text x="802" y="306" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">SAFE MARGIN ✓</text>
-  <text x="926" y="306" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">NO EMOJI ✓</text>
-  <text x="1034" y="306" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">DARK MODE ✓</text>
+  <!-- Tier 1: Grid & Alignment -->
+  <rect x="980" y="218" width="202" height="38" fill="#FFFFFF" stroke="#111214" stroke-width="1.4"/>
+  <text x="1081" y="241" text-anchor="middle" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="500" letter-spacing="0.6">GRID · ALIGN</text>
 
-  <!-- WCAG Contrast Gauge -->
-  <rect x="692" y="346" width="222" height="58" fill="#FFFFFF" stroke="#B91C1C" stroke-opacity="0.4" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="710" y="371" fill="#B5B5BD" font-family="'Inter', system-ui, sans-serif" font-size="14" font-weight="500">Washed-out text</text>
-  <text x="710" y="391" fill="#B91C1C" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">2.0:1 · FAIL WCAG AA</text>
+  <!-- Tier 2: High-Contrast WCAG AA Core -->
+  <rect x="980" y="270" width="202" height="42" fill="#111214" stroke="#111214" stroke-width="1.4"/>
+  <text x="1081" y="295" text-anchor="middle" fill="#FFFFFF" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" letter-spacing="0.6">WCAG AA · 4.5:1</text>
 
-  <line x1="928" y1="375" x2="954" y2="375" stroke="#111214" stroke-width="1.5"/>
-  <path d="M948 369 L956 375 L948 381" fill="none" stroke="#111214" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Tier 3: Safe 44px Hit Target -->
+  <rect x="980" y="326" width="202" height="44" fill="#FFFFFF" stroke="#111214" stroke-opacity="0.4" stroke-width="1.3"/>
+  <text x="1081" y="352" text-anchor="middle" fill="#52525B" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" letter-spacing="0.6">TARGET · 44PX</text>
 
-  <rect x="966" y="346" width="222" height="58" fill="#FFFFFF" stroke="#0F766E" stroke-opacity="0.55" stroke-width="1.2"/>
-  <text x="984" y="371" fill="#111214" font-family="'Inter', system-ui, sans-serif" font-size="14" font-weight="600">Crisp high contrast</text>
-  <text x="984" y="391" fill="#0F766E" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5">18.7:1 · PASS AAA</text>
+  <!-- Precision teal caliper for 44px height + subtle rail anchor dots -->
+  <line x1="1196" y1="326" x2="1196" y2="370" stroke="#0F766E" stroke-width="1.3"/>
+  <line x1="1192" y1="326" x2="1200" y2="326" stroke="#0F766E" stroke-width="1.3"/>
+  <line x1="1192" y1="370" x2="1200" y2="370" stroke="#0F766E" stroke-width="1.3"/>
+  <circle cx="980" cy="218" r="3" fill="#0F766E"/>
+  <circle cx="1182" cy="370" r="3" fill="#0F766E"/>
+
+  <text x="1081" y="408" text-anchor="middle" fill="#111214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600">calibrated craft</text>
 
   <text x="676" y="466" fill="#18181B" font-family="'Inter', system-ui, sans-serif" font-size="15.5" font-weight="500">Catch contrast, Emoji chrome, hit targets &amp; full-canvas drift</text>
   <text x="676" y="492" fill="#71717A" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5">scanner: scan-visual.mjs</text>
