@@ -25,10 +25,16 @@ Catch commercial font licensing risks **before** shipping web apps, native bundl
 Never guess which fonts a codebase references. Run the bundled zero-dependency scanner first:
 
 ```bash
+# Scan source tree
 node <this-skill-dir>/scripts/scan-fonts.mjs <target-path>
+
+# Before release, ALSO scan the actual built delivery directory (nested dist/build/out dirs are skipped by default)
+node <this-skill-dir>/scripts/scan-fonts.mjs <target-path>/dist
+# Or scan source + build outputs in one pass:
+node <this-skill-dir>/scripts/scan-fonts.mjs <target-path> --include-build
 ```
 
-Use `--strict` in CI/release checks to exit non-zero on any `high` severity finding, or `--json` for machine processing.
+Use `--strict` in CI/release checks to exit non-zero on any `high` severity finding or truncated scan, or `--json` for machine processing. Treat `whitelistMatchedFonts` as a static name/license match — never as formal legal approval without verifying the real font binary metadata and upstream `LICENSE`.
 
 Inspect every signal reported:
 - `font-restricted-or-paid` (`high`): Known paid commercial font, foundry prefix (`方正*`, `汉仪*`, etc.), or a proprietary OS font (`PingFang SC`, `Microsoft YaHei`, `SF Pro`, `Helvetica Neue`) embedded via `@font-face` (including `src: url(...)` filename inspection), bundled locally, or referenced in native app font bundles (`.ttf`/`.otf`/`.woff`/`.woff2`/`.ttc`, Swift/Android/Flutter).
@@ -69,5 +75,5 @@ Inspect every signal reported:
    - When self-hosting OFL fonts, keep the official `OFL.txt` / `LICENSE` alongside the font directory.
    - Reminder: *"Installed on my OS"*, *"downloaded from a free site"*, or *"outlined to curves"* does **not** grant commercial rights.
 5. **Re-Scan & Report**:
-   - Re-run `scan-fonts.mjs` and verify `font-restricted-or-paid` and `font-unverified-local-binary` drop to `0` (or list explicit licensed exceptions).
-   - Summarize: approved fonts retained, risky fonts replaced (`Before -> After`), any Tier 2 items needing license-file confirmation, and exact files changed. Respect user commit policies — never auto-commit or push.
+   - Re-run `scan-fonts.mjs` on both source and the actual build/delivery directory (`dist/` / `build/`) and verify `font-restricted-or-paid` and `font-unverified-local-binary` drop to `0` (or list explicit licensed exceptions).
+   - Summarize: whitelist-matched fonts retained, risky fonts replaced (`Before -> After`), any Tier 2 items needing license-file confirmation, and exact files changed. Respect user commit policies — never auto-commit or push.

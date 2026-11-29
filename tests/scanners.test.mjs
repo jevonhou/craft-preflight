@@ -61,8 +61,9 @@ test('scan-fonts classifies open, verify, restricted, unknown, web system fonts,
   assert.equal(report.filesScanned, 3);
   assert.equal(report.fontFilesScanned, 3);
   assert.equal(report.truncated, false);
+  assert.deepEqual(report.skippedBuildDirs, ['dist']);
   assert.deepEqual(
-    report.summary.approvedFonts,
+    report.summary.whitelistMatchedFonts,
     ['DM Sans', 'Inter', 'JetBrains Mono', 'Noto Sans SC', 'Plus Jakarta Sans'],
   );
 
@@ -103,11 +104,11 @@ test('scan-fonts catches CSS var() fallbacks, keyword font shorthand, multiline 
   });
 
   const report = scanFonts(root);
-  // Approved family names remain distinct (Fira Sans != Fira Code, Noto Sans JP != Noto Sans SC)
-  assert.ok(report.summary.approvedFonts.includes('Fira Sans'));
-  assert.ok(!report.summary.approvedFonts.includes('Fira Code'));
-  assert.ok(report.summary.approvedFonts.includes('Noto Sans JP'));
-  assert.ok(!report.summary.approvedFonts.includes('Noto Sans SC'));
+  // Whitelist-matched family names remain distinct (Fira Sans != Fira Code, Noto Sans JP != Noto Sans SC)
+  assert.ok(report.summary.whitelistMatchedFonts.includes('Fira Sans'));
+  assert.ok(!report.summary.whitelistMatchedFonts.includes('Fira Code'));
+  assert.ok(report.summary.whitelistMatchedFonts.includes('Noto Sans JP'));
+  assert.ok(!report.summary.whitelistMatchedFonts.includes('Noto Sans SC'));
 
   // 7 Gotham + 1 Proxima Nova + 1 unverified brand.ttc = 9 high
   const highFindings = report.findings.filter((f) => f.severity === 'high');
@@ -150,8 +151,35 @@ test('scan-fonts produces zero findings on clean OFL/Apache stacks with companio
 
   const report = scanFonts(root);
   assert.equal(report.summary.totalFindings, 0);
-  assert.ok(report.summary.approvedFonts.includes('Inter'));
-  assert.ok(report.summary.approvedFonts.includes('LXGW WenKai'));
+  assert.ok(report.summary.whitelistMatchedFonts.includes('Inter'));
+  assert.ok(report.summary.whitelistMatchedFonts.includes('LXGW WenKai'));
+});
+
+test('scan-fonts rejects empty OFL.txt placeholders and surfaces skipped build outputs unless --include-build is used', (t) => {
+  const root = fixture(t, {
+    'fonts/Inter-Regular.woff2': 'spoofed-binary',
+    'fonts/OFL.txt': '',
+    'dist/bundle.css': '.hero { font-family: "Gotham", sans-serif; }',
+    'dist/Gotham-Bold.woff2': 'mock-font-binary',
+  });
+
+  const defaultReport = scanFonts(root);
+  assert.deepEqual(defaultReport.skippedBuildDirs, ['dist']);
+  assert.deepEqual(defaultReport.summary.whitelistMatchedFonts, []);
+  assert.equal(defaultReport.findings.filter((f) => f.rule === 'font-version-verify').length, 1);
+  assert.equal(defaultReport.findings.filter((f) => f.rule === 'font-restricted-or-paid').length, 0);
+
+  const md = spawnSync(process.execPath, [fontsScript, root], { encoding: 'utf8' });
+  assert.equal(md.status, 0);
+  assert.match(md.stdout, /Whitelist-matched fonts/);
+  assert.match(md.stdout, /Skipped nested build directory: `dist`/);
+
+  const withBuild = scanFonts(root, { includeBuild: true });
+  assert.deepEqual(withBuild.skippedBuildDirs, []);
+  assert.equal(withBuild.findings.filter((f) => f.rule === 'font-restricted-or-paid').length, 2);
+
+  const cliBuild = spawnSync(process.execPath, [fontsScript, root, '--include-build', '--strict'], { encoding: 'utf8' });
+  assert.equal(cliBuild.status, 1);
 });
 
 test('scan-visual flags !important contrast, Vue/JSX alt edge cases, cn/style/sx contrast, hit targets, dark-mode gaps, and token sprawl', (t) => {

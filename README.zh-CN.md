@@ -44,26 +44,31 @@ git clone https://github.com/jevonhou/craft-preflight.git
 cd craft-preflight
 npm test
 
-# Google Antigravity
+# 推荐：跨 Agent 项目级安装（Antigravity、Codex CLI、DeepSeek Harness、Cursor 均原生识别）
+mkdir -p /path/to/your-repo/.agents/skills
+cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/skills/
+
+# 推荐：跨 Agent 官方全局安装（~/.agents/skills）
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/skills/preflight-fonts" ~/.agents/skills/preflight-fonts
+ln -s "$(pwd)/skills/preflight-visual" ~/.agents/skills/preflight-visual
+
+# 各工具独立全局目录（按需选用）
+mkdir -p ~/.gemini/config/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.gemini/config/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.gemini/config/skills/preflight-visual
 
-# OpenAI Codex CLI
+mkdir -p ~/.codex/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.codex/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.codex/skills/preflight-visual
 
-# Claude Code（全局）
+mkdir -p ~/.claude/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.claude/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.claude/skills/preflight-visual
 
-# DeepSeek Harness（全局，支持 ~/.dsh/skills 或 ~/.agents/skills）
 mkdir -p ~/.dsh/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.dsh/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.dsh/skills/preflight-visual
-
-# 通用跨 Agent 项目级安装（DeepSeek Harness / Cursor 等均原生支持）
-mkdir -p /path/to/your-repo/.agents/skills
-cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/skills/
 ```
 
 </details>
@@ -96,6 +101,10 @@ cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/
 # 字体商用合规体检（加 --strict 可在存在 high 级风险时返回退出码 1，适合 CI 卡点）
 node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app
 node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app --json --strict
+
+# 正式发布前务必单独扫一次实际构建交付目录（或加 --include-build 一并扫描）
+node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app/dist --strict
+node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app --include-build --strict
 
 # 设计师级视觉卫生静态体检
 node skills/preflight-visual/scripts/scan-visual.mjs /path/to/your-app

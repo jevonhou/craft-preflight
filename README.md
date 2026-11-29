@@ -46,26 +46,31 @@ git clone https://github.com/jevonhou/craft-preflight.git
 cd craft-preflight
 npm test
 
-# Google Antigravity
+# Recommended: Cross-agent project-level install (recognized by Antigravity, Codex CLI, DeepSeek Harness, Cursor)
+mkdir -p /path/to/your-repo/.agents/skills
+cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/skills/
+
+# Recommended: Official cross-agent global install (~/.agents/skills)
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/skills/preflight-fonts" ~/.agents/skills/preflight-fonts
+ln -s "$(pwd)/skills/preflight-visual" ~/.agents/skills/preflight-visual
+
+# Tool-specific global paths (if you prefer per-tool directories)
+mkdir -p ~/.gemini/config/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.gemini/config/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.gemini/config/skills/preflight-visual
 
-# OpenAI Codex CLI
+mkdir -p ~/.codex/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.codex/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.codex/skills/preflight-visual
 
-# Claude Code (global)
+mkdir -p ~/.claude/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.claude/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.claude/skills/preflight-visual
 
-# DeepSeek Harness (global — ~/.dsh/skills or ~/.agents/skills)
 mkdir -p ~/.dsh/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.dsh/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.dsh/skills/preflight-visual
-
-# Cross-agent project-level installation (DeepSeek Harness, Cursor, etc.)
-mkdir -p /path/to/your-repo/.agents/skills
-cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/skills/
 ```
 
 </details>
@@ -98,6 +103,10 @@ Both scanners run directly in your terminal or CI with zero `npm install`:
 # Audit commercial font licensing (add --strict to exit 1 on high-severity risks)
 node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app
 node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app --json --strict
+
+# Before release, also scan your built artifact directory directly (or pass --include-build)
+node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app/dist --strict
+node skills/preflight-fonts/scripts/scan-fonts.mjs /path/to/your-app --include-build --strict
 
 # Scan UI markup & styles for visual hygiene issues
 node skills/preflight-visual/scripts/scan-visual.mjs /path/to/your-app

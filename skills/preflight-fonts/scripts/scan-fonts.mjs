@@ -8,9 +8,11 @@ const SCRIPT_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']
 const NATIVE_EXTENSIONS = new Set(['.swift', '.xml', '.kt', '.dart']);
 const CODE_EXTENSIONS = new Set([...STYLE_EXTENSIONS, ...MARKUP_EXTENSIONS, ...SCRIPT_EXTENSIONS, ...NATIVE_EXTENSIONS, '.json']);
 const FONT_BINARY_EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2', '.ttc']);
+const BUILD_ARTIFACT_DIRS = new Set([
+  'dist', 'build', '.next', 'out', '.nuxt', '.svelte-kit', '.output',
+]);
 const SKIPPED_DIRS = new Set([
-  'node_modules', '.git', 'dist', 'build', '.next', 'out', 'coverage', '.nuxt',
-  '.svelte-kit', '.turbo', 'vendor', '.cache', 'Pods', '.output',
+  'node_modules', '.git', 'coverage', 'vendor', '.cache', 'Pods', ...BUILD_ARTIFACT_DIRS,
 ]);
 const SKIPPED_FILES = new Set([
   'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'font-whitelist.json',
@@ -178,13 +180,23 @@ export function classifyFont(rawName, { isEmbedded = false, isPrimary = true, is
   };
 }
 
-function* walkDir(dir) {
+function* walkDir(dir, { includeBuild = false, skippedBuildDirs = null, root = dir } = {}) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIPPED_DIRS.has(entry.name)) yield* walkDir(fullPath);
+      if (BUILD_ARTIFACT_DIRS.has(entry.name)) {
+        if (includeBuild) {
+          yield* walkDir(fullPath, { includeBuild, skippedBuildDirs, root });
+        } else if (skippedBuildDirs) {
+          skippedBuildDirs.add(path.relative(root, fullPath).split(path.sep).join('/'));
+        }
+        continue;
+      }
+      if (!SKIPPED_DIRS.has(entry.name) && entry.name !== '.turbo') {
+        yield* walkDir(fullPath, { includeBuild, skippedBuildDirs, root });
+      }
       continue;
     }
     if (!entry.isFile() || SKIPPED_FILES.has(entry.name)) continue;
@@ -298,17 +310,19 @@ function stripWeightAndRegion(stem) {
     .trim();
 }
 
+const FONT_LICENSE_TEXT_RE = /\b(?:open font license|sil ofl|font software|reserved font name|apache license|mit license|ubuntu font licence)\b/i;
+
 function hasSameDirFontLicense(fontPath) {
   const dir = path.dirname(fontPath);
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const e of entries) {
     if (!e.isFile()) continue;
-    // Strict match: OFL.txt / OFL / FONT_LICENSE* / exact LICENSE(.txt/.md) whose content mentions font/OFL/Apache/MIT
-    if (/^(?:ofl(?:\.txt|\.md)?|font[-_]?license(?:\.txt|\.md)?)$/i.test(e.name)) return true;
-    if (/^(?:license(?:\.txt|\.md)?|copying(?:\.txt)?)$/i.test(e.name)) {
+    // Require non-empty recognizable open font license text for OFL.txt / FONT_LICENSE* / LICENSE*
+    // so an empty placeholder file cannot bypass verification.
+    if (/^(?:ofl(?:\.txt|\.md)?|font[-_]?license(?:\.txt|\.md)?|license(?:\.txt|\.md)?|copying(?:\.txt)?)$/i.test(e.name)) {
       try {
-        const head = fs.readFileSync(path.join(dir, e.name), 'utf8').slice(0, 2000);
-        if (/\b(?:open font license|sil ofl|font software|reserved font name|apache license|ubuntu font licence)\b/i.test(head)) {
+        const head = fs.readFileSync(path.join(dir, e.name), 'utf8').slice(0, 4000).trim();
+        if (head.length >= 20 && FONT_LICENSE_TEXT_RE.test(head)) {
           return true;
         }
       } catch {
@@ -384,7 +398,7 @@ function scanCssChunk(chunk, baseOffset, isSass, evaluateStack, evaluateEmbedded
   }
 }
 
-function scanCodeFile(source, relFile, ext, approvedFonts, flaggedFonts) {
+function scanCodeFile(source, relFile, ext, whitelistMatchedFonts, flaggedFonts) {
   const code = stripComments(source, ext);
   const locate = indexToLineMapper(source);
   const findings = [];
@@ -415,7 +429,7 @@ function scanCodeFile(source, relFile, ext, approvedFonts, flaggedFonts) {
         isQuoted,
       });
       if (result.tier === 'safe') {
-        approvedFonts.add(result.canonical);
+        whitelistMatchedFonts.add(result.canonical);
         hasSafeOrGenericBefore = true;
       } else if (result.tier === 'generic') {
         hasSafeOrGenericBefore = true;
@@ -574,20 +588,21 @@ function scanCodeFile(source, relFile, ext, approvedFonts, flaggedFonts) {
   return findings;
 }
 
-export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
+export function scanFonts(targetDir = '.', { maxFiles = 3000, includeBuild = false } = {}) {
   const target = path.resolve(targetDir);
   if (!fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`Not a directory: ${target}`);
   }
 
   const findings = [];
-  const approvedFonts = new Set();
+  const whitelistMatchedFonts = new Set();
   const flaggedFonts = new Set();
+  const skippedBuildDirs = new Set();
   let filesScanned = 0;
   let skippedByMaxFiles = 0;
   let fontFilesScanned = 0;
 
-  for (const item of walkDir(target)) {
+  for (const item of walkDir(target, { includeBuild, skippedBuildDirs, root: target })) {
     const relFile = path.relative(target, item.path).split(path.sep).join('/');
     if (item.kind === 'code') {
       if (filesScanned >= maxFiles) {
@@ -595,7 +610,7 @@ export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
         continue;
       }
       const source = fs.readFileSync(item.path, 'utf8');
-      for (const finding of scanCodeFile(source, relFile, item.ext, approvedFonts, flaggedFonts)) {
+      for (const finding of scanCodeFile(source, relFile, item.ext, whitelistMatchedFonts, flaggedFonts)) {
         findings.push(finding);
       }
       filesScanned += 1;
@@ -607,9 +622,9 @@ export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
 
       if (result.tier === 'safe') {
         if (licensed) {
-          approvedFonts.add(result.canonical);
+          whitelistMatchedFonts.add(result.canonical);
         } else {
-          // Require companion OFL.txt/font license alongside bundled binaries rather than trusting filename alone
+          // Require a non-empty companion OFL.txt/font license alongside bundled binaries rather than trusting filename alone
           flaggedFonts.add(result.canonical);
           findings.push({
             rule: 'font-version-verify',
@@ -618,7 +633,7 @@ export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
             line: 0,
             font: result.canonical,
             snippet: path.basename(item.path),
-            detail: `Bundled font binary "${path.basename(item.path)}" matches whitelisted name ${result.canonical} (${result.license}), but lacks a same-directory OFL.txt / font LICENSE file to verify authenticity and satisfy redistribution notice terms.`,
+            detail: `Bundled font binary "${path.basename(item.path)}" matches whitelisted name ${result.canonical} (${result.license}), but lacks a valid non-empty same-directory OFL.txt / font LICENSE file to verify authenticity and satisfy redistribution notice terms.`,
           });
         }
       } else if (result.tier === 'restricted') {
@@ -680,13 +695,14 @@ export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
     target,
     filesScanned,
     skippedByMaxFiles,
+    skippedBuildDirs: [...skippedBuildDirs].sort(),
     truncated: skippedByMaxFiles > 0,
     fontFilesScanned,
     summary: {
       totalFindings: findings.length,
       bySeverity,
       byRule,
-      approvedFonts: [...approvedFonts].sort(),
+      whitelistMatchedFonts: [...whitelistMatchedFonts].sort(),
       flaggedFonts: [...flaggedFonts].sort(),
       truncated: skippedByMaxFiles > 0,
     },
@@ -695,18 +711,21 @@ export function scanFonts(targetDir = '.', { maxFiles = 3000 } = {}) {
 }
 
 function formatMarkdown(report) {
-  const { target, filesScanned, skippedByMaxFiles, truncated, fontFilesScanned, summary, findings } = report;
+  const { target, filesScanned, skippedByMaxFiles, skippedBuildDirs, truncated, fontFilesScanned, summary, findings } = report;
   const lines = [
     '# Font License Preflight Scan',
     '',
     `Target: ${target}`,
     `Code files scanned: ${filesScanned}${truncated ? ` (TRUNCATED: ${skippedByMaxFiles} files skipped due to --max-files limit)` : ''} | Font binaries scanned: ${fontFilesScanned}`,
-    `Approved open fonts: ${summary.approvedFonts.length ? summary.approvedFonts.join(', ') : 'none detected'}`,
+    `Whitelist-matched fonts (static match only — verify upstream LICENSE/font metadata before release): ${summary.whitelistMatchedFonts.length ? summary.whitelistMatchedFonts.join(', ') : 'none detected'}`,
     '',
     '| Rule | Findings |',
     '| :--- | ---: |',
     `| Total (high: ${summary.bySeverity.high}, medium: ${summary.bySeverity.medium}, low: ${summary.bySeverity.low}) | ${summary.totalFindings} |`,
   ];
+  if (skippedBuildDirs.length > 0) {
+    lines.push('', `> Build artifact note: Skipped nested build director${skippedBuildDirs.length === 1 ? 'y' : 'ies'}: ${skippedBuildDirs.map((d) => `\`${d}\``).join(', ')}. Before shipping, run \`scan-fonts.mjs <build-dir>\` directly on your release output (or pass \`--include-build\`).`);
+  }
   if (filesScanned === 0 && fontFilesScanned === 0) {
     lines.push('', '> Coverage note: No supported code or font binary files were found under this target. Verify custom/native font declarations manually if applicable.');
   }
@@ -727,18 +746,19 @@ function formatMarkdown(report) {
 }
 
 function parseCli(argv) {
-  const opts = { target: '.', json: false, strict: false, maxFiles: 3000 };
+  const opts = { target: '.', json: false, strict: false, includeBuild: false, maxFiles: 3000 };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') opts.json = true;
     else if (arg === '--strict') opts.strict = true;
+    else if (arg === '--include-build') opts.includeBuild = true;
     else if (arg === '--max-files') {
       const parsed = Number(argv[i + 1]);
       if (!Number.isInteger(parsed) || parsed < 1) throw new Error('--max-files requires a positive integer');
       opts.maxFiles = parsed;
       i += 1;
     } else if (arg === '-h' || arg === '--help') {
-      process.stdout.write('Usage: node scan-fonts.mjs [target-dir] [--json] [--strict] [--max-files N]\n');
+      process.stdout.write('Usage: node scan-fonts.mjs [target-dir] [--json] [--strict] [--include-build] [--max-files N]\n');
       return null;
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
@@ -762,7 +782,7 @@ if (isExecutedDirectly()) {
   try {
     const opts = parseCli(process.argv.slice(2));
     if (opts) {
-      const report = scanFonts(opts.target, { maxFiles: opts.maxFiles });
+      const report = scanFonts(opts.target, { maxFiles: opts.maxFiles, includeBuild: opts.includeBuild });
       process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : formatMarkdown(report));
       if (opts.strict && (report.summary.bySeverity.high > 0 || report.truncated)) {
         process.exitCode = 1;
