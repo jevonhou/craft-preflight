@@ -50,16 +50,17 @@ npm test
 mkdir -p /path/to/your-repo/.agents/skills
 cp -R skills/preflight-fonts skills/preflight-visual /path/to/your-repo/.agents/skills/
 
-# Recommended: Official cross-agent global install (~/.agents/skills)
-mkdir -p ~/.agents/skills
-ln -s "$(pwd)/skills/preflight-fonts" ~/.agents/skills/preflight-fonts
-ln -s "$(pwd)/skills/preflight-visual" ~/.agents/skills/preflight-visual
-
-# Tool-specific global paths (if you prefer per-tool directories)
+# Global install: Google Antigravity (~/.gemini/config/skills)
 mkdir -p ~/.gemini/config/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.gemini/config/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.gemini/config/skills/preflight-visual
 
+# Global install: Codex CLI / DeepSeek Harness (~/.agents/skills)
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/skills/preflight-fonts" ~/.agents/skills/preflight-fonts
+ln -s "$(pwd)/skills/preflight-visual" ~/.agents/skills/preflight-visual
+
+# Other tool-specific global paths (if you prefer per-tool directories)
 mkdir -p ~/.codex/skills
 ln -s "$(pwd)/skills/preflight-fonts" ~/.codex/skills/preflight-fonts
 ln -s "$(pwd)/skills/preflight-visual" ~/.codex/skills/preflight-visual
