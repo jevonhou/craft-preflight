@@ -1,6 +1,6 @@
 {
   "name": "craft-preflight",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Two zero-dependency pre-ship QA skills with static scanners: commercial font-license auditing + designer-grade visual hygiene and full-canvas verification.",
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "url": "https://github.com/jevonhou/craft-preflight.git"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.13.0"
   },
   "scripts": {
     "test": "node --test tests/scanners.test.mjs",

@@ -16,7 +16,7 @@
 1. **字体商用侵权暗雷**（`preflight-fonts`）：代码里随手写进 `PingFang SC`、`Microsoft YaHei`、`SF Pro`、`Proxima Nova` 或来历不明的本地字库文件，商业发布埋下律师函隐患；
 2. **设计师一眼出戏的 AI 粗糙味**（`preflight-visual`）：用 Emoji 冒充 UI 图标、发灰显脏的低对比度文字、点不到的超小热区、缺 `alt`、散落硬编码色值字号、深浅色漏适配，以及交稿前没看全画布导致的对齐与截断事故。
 
-`craft-preflight` 把**设计师级质检规范 Skill** 和 **零依赖 Node.js 静态体检脚本**（`Node >= 18`）打包在一起：先跑真实代码扫描，再做实看真渲染的全画布验收闭环。开箱兼容 **Claude Code**、**Codex CLI**、**Google Antigravity**、**DeepSeek Harness**、**Cursor** 及所有支持标准 `SKILL.md` 的 AI 编程助手——零常驻注入、零后台进程、零外部依赖。
+`craft-preflight` 把**设计师级质检规范 Skill** 和 **零依赖 Node.js 静态体检脚本**（`Node >= 18.13`）打包在一起：先跑真实代码扫描，再做实看真渲染的全画布验收闭环。开箱兼容 **Claude Code**、**Codex CLI**、**Google Antigravity**、**DeepSeek Harness**、**Cursor** 及所有支持标准 `SKILL.md` 的 AI 编程助手——零常驻注入、零后台进程、零外部依赖。
 
 *（姊妹仓库：[`coding-to-craft`](https://github.com/jevonhou/coding-to-craft) 专注体验动效与架构降熵；`craft-preflight` 专注交付前字体商用底线与视觉质感终检。）*
 
@@ -37,7 +37,7 @@
 - **上线前全画布总检**：*“准备上线交付了，帮我按桌面端、移动端和深浅色把字体版权和全画布视觉彻底过一遍。”*
 
 <details>
-<summary>进阶用户：手动命令行安装</summary>
+<summary>进阶用户：手动命令行安装（macOS / Linux Bash；Windows 请将 <code>skills/*</code> 复制到对应工具的 skills 目录）</summary>
 
 ```bash
 git clone https://github.com/jevonhou/craft-preflight.git
@@ -86,8 +86,8 @@ ln -s "$(pwd)/skills/preflight-visual" ~/.dsh/skills/preflight-visual
 ### 4 级字体商用白名单边界（`font-whitelist.json`）
 
 1. **Tier 1 · 免费可商用白名单（放行）**：仅收明确采用 **OFL-1.1 / Apache-2.0 / MIT / UFL-1.0** 开放许可的主流中西文字族（`Inter`、`Plus Jakarta Sans`、`Geist`、`JetBrains Mono`、`Noto Sans SC`、思源黑体/宋体、霞鹜文楷、得意黑等）。
-2. **Tier 2 · 版本/条款核验名单（标黄）**：大厂专属免费商用协议或独立平台 EULA（阿里巴巴普惠体、HarmonyOS Sans、MiSans、OPPO Sans、Fontshare 系列、Adobe Typekit 订阅源），提醒核对具体版本号与二次分发限制。
-3. **Tier 3 · 高危/付费受限名单（标红）**：知名商业付费字库（`Proxima Nova`、`Gotham`、`Avenir`、`DIN`、`Circular`、方正/汉仪/造字工房/华康/文鼎/字魂等），以及被打包进 `@font-face`/本地文件或作为主字使用的专有系统字（`PingFang SC`、`Microsoft YaHei`、`SF Pro`、`Helvetica Neue`）。
+2. **Tier 2 · 版本/条款核验名单（标黄 `medium`）**：大厂专属免费商用协议或独立平台 EULA（阿里巴巴普惠体、HarmonyOS Sans、MiSans、OPPO Sans、`LXGW Neo XiHei` [IPA Font License 1.0]、Fontshare 系列、Adobe Typekit 订阅源），以及仅在浏览器 CSS 主位引用的专有系统字（`PingFang SC`、`Microsoft YaHei`、`SF Pro`、`Helvetica Neue`），提醒核对具体版本、二次分发或非系统导出边界。
+3. **Tier 3 · 高危/付费受限名单（标红 `high`）**：知名商业付费字库（`Proxima Nova`、`Gotham`、`Avenir`、`DIN`、`Circular`、方正/汉仪/造字工房/华康/文鼎/字魂等），以及被打包进 `@font-face` 或作为本地字库二进制分发的专有系统字。
 4. **Tier 4 · CSS 通用族关键字（自动豁免）**：`system-ui`、`sans-serif`、`serif`、`monospace`、`ui-sans-serif`、`ui-monospace` 等；专有系统字若仅排在开源字后的 Web 末尾回退位，自动降为低噪音 `system-fallback-notice` 提示而不误报高危。
 
 > **免责声明**：内置白名单基于各字体官方公开许可整理，仅作工程交付前移拦截与风险提示，**不构成正式法律意见**；正式商业发布前请务必核对所打包版本的官方 `LICENSE` 原件。

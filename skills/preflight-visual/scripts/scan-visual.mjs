@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const EXTENSIONS = new Set(['.css', '.scss', '.sass', '.less', '.html', '.htm', '.tsx', '.jsx', '.vue', '.svelte']);
+const STYLE_EXTENSIONS = new Set(['.css', '.scss', '.sass', '.less']);
+const SCRIPT_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const EXTENSIONS = new Set([...STYLE_EXTENSIONS, ...SCRIPT_EXTENSIONS, '.html', '.htm', '.xml', '.vue', '.svelte']);
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const SKIPPED_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', 'out', 'coverage', '.nuxt',
   '.svelte-kit', '.turbo', 'vendor', '.cache', 'Pods', '.output',
@@ -34,9 +37,13 @@ const DEFAULT_TW_PALETTE = {
 };
 
 function createPalette() {
-  const palette = Object.create(null);
-  for (const [k, v] of Object.entries(DEFAULT_TW_PALETTE)) {
-    palette[k] = typeof v === 'string' ? v : Object.assign(Object.create(null), v);
+  const palette = new Map();
+  for (const [name, shades] of Object.entries(DEFAULT_TW_PALETTE)) {
+    if (typeof shades === 'string') {
+      palette.set(name, parseCssColor(shades));
+    } else {
+      for (const [shade, color] of Object.entries(shades)) palette.set(`${name}-${shade}`, parseCssColor(color));
+    }
   }
   return palette;
 }
@@ -79,55 +86,267 @@ function* sourceFiles(dir) {
   }
 }
 
-function stripComments(source) {
-  const tokens = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|<!--[\s\S]*?(?:-->|$)|\b(?:url\([^)]*\)|(?:https?|ftp|file):\/\/[^\s<>"'`]+)|"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'|`(?:\\[\s\S]|[^`\\])*`/gi;
-  return source.replace(tokens, (token) => (
-    /^[/<]/.test(token) ? token.replace(/[^\r\n]/g, ' ') : token
-  ));
+function stripCssComments(source, lineComments = false) {
+  const tokens = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\b(?:url\([^)]*\)|(?:https?|ftp|file):\/\/[^\s<>"']+)/i;
+  const pattern = new RegExp(tokens.source + (lineComments ? /|\/\/[^\r\n]*/.source : ''), 'gi');
+  return source.replace(pattern, (token) => token.startsWith('/') ? token.replace(/[^\r\n]/g, ' ') : token);
 }
 
 function maskQuotedStrings(cssDecls) {
-  return cssDecls.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/g, (s) => ' '.repeat(s.length));
+  return cssDecls.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, (s) => s.replace(/[^\r\n]/g, ' '));
 }
 
-// Strict O(n) linear CSS block scanner — immune to quadratic regex backtracking on long comments or data: URLs
+function skipQuoted(source, start, js = false) {
+  const quote = source[start];
+  for (let i = start + 1; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === quote) return i + 1;
+    if (ch === '\\') i += 1;
+    else if (quote === '`' && ch === '$' && source[i + 1] === '{') {
+      i = scanScript(source, i + 2, true) - 1;
+    } else if (js && quote !== '`' && /[\r\n]/.test(ch)) return i;
+  }
+  return source.length;
+}
+
+function canStartExpression(source, end) {
+  return end === 0 || /[[({,:;=!?&|>]/.test(source[end - 1])
+    || /(?:^|[^\w$])(?:return|yield|throw|case|default)$/.test(source.slice(Math.max(0, end - 8), end));
+}
+
+function scanScript(source, start, inExpression, scanJsx, onComment) {
+  let braces = inExpression ? 1 : 0;
+  let preceding = start;
+  const regexLiteral = /\/(?:\\[^\r\n]|\[(?:\\[^\r\n]|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
+  for (let i = start; i < source.length;) {
+    const ch = source[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      i = skipQuoted(source, i, true);
+    } else if (source.startsWith('//', i) || source.startsWith('/*', i)) {
+      const lineComment = source[i + 1] === '/';
+      const end = lineComment ? source.indexOf('\n', i + 2) : source.indexOf('*/', i + 2);
+      const next = end === -1 ? source.length : end + (lineComment ? 1 : 2);
+      onComment?.(i, next);
+      i = next;
+      continue;
+    } else if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    } else {
+      if (ch === '<' && scanJsx && (preceding === start || canStartExpression(source, preceding))) {
+        const end = scanJsx(i);
+        if (end > i) { i = preceding = end; continue; }
+      }
+      if (ch === '/' && (preceding === start || canStartExpression(source, preceding))) {
+        regexLiteral.lastIndex = i;
+        if (regexLiteral.test(source)) { i = preceding = regexLiteral.lastIndex; continue; }
+      }
+      if (inExpression && ch === '{') braces += 1;
+      if (inExpression && ch === '}' && --braces === 0) return i + 1;
+      i += 1;
+    }
+    preceding = i;
+  }
+  return source.length;
+}
+
+function stripScriptComments(source) {
+  const parts = [];
+  let offset = 0;
+  scanScript(source, 0, false, undefined, (start, end) => {
+    parts.push(source.slice(offset, start), source.slice(start, end).replace(/[^\r\n]/g, ' '));
+    offset = end;
+  });
+  return offset ? parts.join('') + source.slice(offset) : source;
+}
+
+function readTag(source, start, jsx, ext, scanAttributeJsx) {
+  const header = /<(\/?)([a-z][\w:.-]*)?(?=[\s/>])/iy;
+  header.lastIndex = start;
+  const match = header.exec(source);
+  if (!match || (!match[2] && source[header.lastIndex] !== '>')) return null;
+  const name = match[2]?.toLowerCase() ?? '';
+  const attrs = new Map();
+  const expressions = [];
+  const scriptAttrs = jsx || ext === '.svelte';
+  const attrName = jsx ? /[a-z_$][\w$:.-]*/iy : /[^\s=/<>{}'"]+/y;
+  let i = header.lastIndex;
+  while (i < source.length) {
+    if (source[i] === '>' || source.startsWith('/>', i)) {
+      return { name, attrs, expressions, start, end: i + (source[i] === '>' ? 1 : 2), closing: Boolean(match[1]), selfClosing: source[i] === '/' };
+    }
+    if (/\s/.test(source[i])) { i += 1; continue; }
+    if (match[1]) return null;
+    if (scriptAttrs && source[i] === '{') {
+      const end = scanScript(source, i + 1, true, scanAttributeJsx);
+      expressions.push(source.slice(i + 1, end - 1).trim());
+      i = end;
+      continue;
+    }
+    attrName.lastIndex = i;
+    const attr = attrName.exec(source);
+    if (!attr) return null;
+    i = attrName.lastIndex;
+    while (/\s/.test(source[i] ?? '')) i += 1;
+    let value = '';
+    let kind = 'literal';
+    if (source[i] === '=') {
+      i += 1;
+      while (/\s/.test(source[i] ?? '')) i += 1;
+      const quote = source[i];
+      if (quote === '"' || quote === "'") {
+        const end = scriptAttrs ? skipQuoted(source, i) : source.indexOf(quote, i + 1) + 1;
+        if (end <= i + 1) return null;
+        value = source.slice(i + 1, end - 1);
+        i = end;
+      } else if (scriptAttrs && quote === '{') {
+        const end = scanScript(source, i + 1, true, scanAttributeJsx);
+        value = source.slice(i + 1, end - 1).trim();
+        kind = 'expression';
+        i = end;
+      } else if (!jsx) {
+        const unquoted = /[^\s<>]+/y;
+        unquoted.lastIndex = i;
+        value = unquoted.exec(source)?.[0] ?? '';
+        i += value.length;
+      } else {
+        return null;
+      }
+    }
+    attrs.set(attr[0].toLowerCase(), { value, kind });
+  }
+  return null;
+}
+
+function readMarkup(source, ext) {
+  const tags = [];
+  const cssChunks = [];
+  function makeContext(start) {
+    const text = [];
+    let textEnd = start;
+    const opened = new Map();
+    const visible = { start, text: '' };
+    return {
+      opened,
+      visible,
+      addText(from, to) {
+        text.push(' '.repeat(from - textEnd), source.slice(from, to));
+        textEnd = to;
+      },
+      finish() { visible.text = text.join(''); },
+    };
+  }
+
+  function scanAttributeJsx(start) {
+    // Attribute JSX has its own visible text, separate from the enclosing element's children.
+    const context = makeContext(start);
+    const end = scanElements(start, true, context);
+    context.finish();
+    return end;
+  }
+
+  function scanElements(start, jsx, context) {
+    const { opened, visible } = context;
+    const scanChildJsx = jsx ? (index) => scanElements(index, true, context) : undefined;
+    let depth = 0;
+    for (let i = start; i < source.length;) {
+      if (source.startsWith('<!--', i)) {
+        const end = source.indexOf('-->', i + 4);
+        i = end < 0 ? source.length : end + 3;
+      } else if (source[i] === '<') {
+        const tag = readTag(source, i, jsx, ext, jsx ? scanAttributeJsx : undefined);
+        if (!tag) {
+          if (jsx && i === start) return start;
+          i += 1;
+          continue;
+        }
+        i = tag.end;
+        if (!jsx && !tag.closing && !tag.selfClosing && /^(?:script|style|textarea|title)$/.test(tag.name)) {
+          const endTag = new RegExp(`</${tag.name}\\s*>`, 'gi');
+          endTag.lastIndex = i;
+          const end = endTag.exec(source);
+          if (tag.name === 'style') {
+            const lang = tag.attrs.get('lang')?.value;
+            cssChunks.push({ body: stripCssComments(source.slice(i, end?.index), /^(?:scss|sass|less)$/i.test(lang)), offset: i });
+          }
+          i = end ? endTag.lastIndex : source.length;
+          continue;
+        }
+        if (tag.closing) {
+          const open = opened.get(tag.name)?.pop();
+          if (open) open.bodyEnd = tag.start;
+          depth -= 1;
+        } else {
+          tag.visible = visible;
+          tags.push(tag);
+          if (!tag.selfClosing && (jsx || !VOID_TAGS.has(tag.name))) {
+            if (!opened.has(tag.name)) opened.set(tag.name, []);
+            opened.get(tag.name).push(tag);
+            depth += 1;
+          }
+        }
+        if (jsx && depth <= 0) return i;
+      } else if (source[i] === '{' && (jsx || ext === '.svelte' || (ext === '.vue' && source[i + 1] === '{'))) {
+        i = scanScript(source, i + 1, true, scanChildJsx);
+      } else {
+        const textStart = i;
+        i += 1;
+        while (i < source.length && source[i] !== '<' && source[i] !== '{') i += 1;
+        context.addText(textStart, i);
+      }
+    }
+    return source.length;
+  }
+
+  const context = makeContext(0);
+  if (SCRIPT_EXTENSIONS.has(ext)) {
+    // Plain TypeScript uses angle brackets for type assertions and cannot contain JSX.
+    if (ext !== '.ts') scanScript(source, 0, false, (start) => scanElements(start, true, context));
+  } else {
+    scanElements(0, false, context);
+  }
+  context.finish();
+  tags.sort((a, b) => a.start - b.start);
+  return { tags, cssChunks };
+}
+
+// Retain only the direct spans owned by each block, with their original offsets.
 function extractCssBlocksLinear(css) {
   const blocks = [];
   let segStart = 0;
-  let quote = null;
+  let parens = 0;
   const stack = [];
 
   for (let i = 0; i < css.length; i += 1) {
     const ch = css[i];
-    if (quote) {
-      if (ch === '\\') { i += 1; continue; }
-      if (ch === quote) quote = null;
-      continue;
-    }
     if (ch === '"' || ch === "'") {
-      quote = ch;
+      i = skipQuoted(css, i) - 1;
       continue;
     }
+    if (ch === '\\') { i += 1; continue; }
+    if (ch === '(') parens += 1;
+    if (ch === ')') parens = Math.max(0, parens - 1);
+    if (parens) continue;
     if (ch === ';') {
-      if (stack.length === 0) segStart = i + 1;
+      segStart = i + 1;
       continue;
     }
     if (ch === '{') {
       const selector = css.slice(segStart, i).trim();
-      stack.push({ selector, declStart: i + 1, hasChildBlock: false });
-      if (stack.length > 1) stack[stack.length - 2].hasChildBlock = true;
+      const parent = stack.at(-1);
+      if (parent && segStart > parent.declStart) parent.spans.push([parent.declStart, segStart]);
+      stack.push({ selector, declStart: i + 1, spans: [] });
       segStart = i + 1;
       continue;
     }
     if (ch === '}') {
       const top = stack.pop();
-      if (top && !top.hasChildBlock) {
-        blocks.push({
-          selector: top.selector,
-          decls: css.slice(top.declStart, i),
-          declStart: top.declStart,
-        });
+      if (top) {
+        if (i > top.declStart) top.spans.push([top.declStart, i]);
+        blocks.push(top);
       }
+      const parent = stack.at(-1);
+      if (parent) parent.declStart = i + 1;
       segStart = i + 1;
     }
   }
@@ -193,25 +412,144 @@ export function parseCssColor(raw) {
   return null;
 }
 
-// Per CSS Cascade: !important declarations win over normal declarations; last wins within each tier
-function pickWinningDecl(matches) {
+function* splitTopLevel(body, separator) {
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      i = skipQuoted(body, i) - 1;
+    } else if (ch === '\\') {
+      i += 1;
+    } else if ('([{'.includes(ch)) {
+      depth += 1;
+    } else if (')]}'.includes(ch)) {
+      depth -= 1;
+    } else if (depth === 0 && (ch === separator || (separator === ' ' && /\s/.test(ch)))) {
+      yield { text: body.slice(start, i), offset: start };
+      start = i + 1;
+    }
+  }
+  yield { text: body.slice(start), offset: start };
+}
+
+function readDeclarations(body, offset, isObject = false) {
+  const declarations = [];
+  const code = isObject ? stripScriptComments(body) : body;
+  for (const part of splitTopLevel(code, isObject ? ',' : ';')) {
+    const match = /^\s*(?:(--[\w-]+\*|[\w-]+)|"([\w-]+)"|'([\w-]+)')\s*:\s*([\s\S]*?)\s*$/.exec(part.text);
+    if (!match || (!isObject && !match[1])) continue;
+    const key = match[1] ?? match[2] ?? match[3];
+    const value = match[4];
+    const literal = isObject ? readStringLiteral(value) : null;
+    const name = key.startsWith('--') ? key : isObject
+      ? key.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`)
+      : key.toLowerCase();
+    const decl = {
+      name,
+      value: literal ?? value,
+      isString: literal !== null,
+      isNumber: isObject && /^\d*\.?\d+$/.test(value),
+      index: offset + part.offset + part.text.search(/\S/),
+    };
+    declarations.push(decl);
+    if (name === 'font') {
+      const font = readFontShorthand(removeImportant(decl.value));
+      if (!font) continue;
+      const priority = removeImportant(decl.value) === decl.value ? '' : ' !important';
+      declarations.push(
+        { ...decl, name: 'font-size', value: font.size + priority, isNumber: false },
+        { ...decl, name: 'font-weight', value: font.weight + priority, isNumber: false },
+      );
+    }
+  }
+  return declarations;
+}
+
+function readStringLiteral(value) {
+  if (!value || !['"', "'", '`'].includes(value[0]) || skipQuoted(value, 0) !== value.length || value.at(-1) !== value[0]) {
+    return null;
+  }
+  if (value.startsWith('`') && value.includes('${')) return null;
+  return value.slice(1, -1);
+}
+
+// !important wins over normal declarations. Within each tier the last declaration wins.
+function pickWinningDecl(declarations, ...names) {
   let lastNormal = null;
   let lastImportant = null;
-  for (const m of matches) {
-    if (/!important\b/i.test(m[1])) lastImportant = m;
-    else lastNormal = m;
+  for (const decl of declarations) {
+    if (!names.includes(decl.name)) continue;
+    if (/!\s*important\s*$/i.test(decl.value)) lastImportant = decl;
+    else lastNormal = decl;
   }
   return lastImportant ?? lastNormal;
 }
 
+function removeImportant(value = '') {
+  return value.replace(/!\s*important\s*$/i, '').trim();
+}
+
+function readFontShorthand(raw) {
+  if (/^(?:inherit|initial|unset|revert(?:-layer)?|caption|icon|menu|message-box|small-caption|status-bar|var\([\s\S]+\))$/i.test(raw)) {
+    return { size: raw, weight: raw };
+  }
+  const sizeToken = /^(?:0|\d*\.?\d+(?:[a-z]+|%)|xx?-small|small|medium|large|x{1,3}-large|smaller|larger|(?:calc|min|max|clamp)\([\s\S]*\))(?=\/|$)/i;
+  let weight = 'normal';
+  for (const { text, offset } of splitTopLevel(raw, ' ')) {
+    if (!text) continue;
+    const size = sizeToken.exec(text)?.[0];
+    if (size) {
+      let family = raw.slice(offset + size.length).trimStart();
+      if (family.startsWith('/')) {
+        const afterSlash = family.slice(1).trimStart();
+        const lineHeight = splitTopLevel(afterSlash, ' ').next().value.text;
+        family = afterSlash.slice(lineHeight.length).trimStart();
+      }
+      return /^["'\p{L}_-]/u.test(family) ? { size, weight } : null;
+    }
+    if (/^(?:bold|bolder|lighter|\d{1,4}(?:\.\d+)?)$/i.test(text)) weight = text;
+    else if (!/^(?:normal|italic|oblique|small-caps|(?:ultra-|extra-|semi-)?(?:condensed|expanded))$/i.test(text)) return null;
+  }
+  return null;
+}
+
+function contrastThreshold(fontSize, fontWeight) {
+  const size = removeImportant(fontSize?.value);
+  const match = /^(\d*\.?\d+)(px|rem|em|pt)$/i.exec(size);
+  let px = fontSize?.isNumber ? Number(size) : null;
+  if (match) {
+    const units = { px: 1, rem: 16, em: 16, pt: 4 / 3 };
+    px = Number(match[1]) * units[match[2].toLowerCase()];
+  }
+  const weight = removeImportant(fontWeight?.value);
+  const bold = /^bold$/i.test(weight) || (/^\d+(?:\.\d+)?$/.test(weight) && Number(weight) >= 700 && Number(weight) <= 1000);
+  return px !== null && (px >= 24 || (px >= 18.66 && bold)) ? 3 : 4.5;
+}
+
 function extractCssBackgroundColor(raw) {
   if (!raw) return null;
-  const trimmed = raw.replace(/!important\b/gi, '').trim();
-  const fnMatch = /\b(?:rgb|hsl)\(\s*[^)]+\)/i.exec(trimmed);
-  if (fnMatch) return { raw: fnMatch[0], rgb: parseCssColor(fnMatch[0]) };
-  const firstToken = trimmed.split(/\s+/)[0];
-  const rgb = parseCssColor(firstToken);
-  return rgb ? { raw: firstToken, rgb } : null;
+  for (const { text } of splitTopLevel(removeImportant(raw), ' ')) {
+    const rgb = parseCssColor(text);
+    if (rgb) return { raw: text, rgb };
+  }
+  return null;
+}
+
+function pickContrastColor(declarations, ...names) {
+  const candidates = [];
+  for (const decl of declarations) {
+    if (!names.includes(decl.name)) continue;
+    const raw = removeImportant(decl.value);
+    const rgb = parseCssColor(raw);
+    const shorthand = decl.name === 'background';
+    const color = rgb ? { raw, rgb } : shorthand ? extractCssBackgroundColor(raw) : null;
+    // Valid values whose color depends on the browser still win the cascade.
+    const unresolved = /^(?:inherit|initial|unset|revert(?:-layer)?|transparent|currentcolor|rebeccapurple|#[\da-f]{4}|#[\da-f]{8}|(?:var|rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\([\s\S]+\))$/i.test(raw)
+      || (shorthand && /^(?:none\b|(?:url|(?:repeating-)?(?:linear|radial|conic)-gradient)\()/i.test(raw));
+    if (color || unresolved) candidates.push({ ...decl, color });
+  }
+  return pickWinningDecl(candidates, ...names);
 }
 
 function parseTailwindColorWithAlpha(token, prefix, palette) {
@@ -237,16 +575,10 @@ function parseTailwindColorWithAlpha(token, prefix, palette) {
   const arb = /^\[(#[0-9a-f]{3}|#[0-9a-f]{6})\]$/i.exec(colorPart);
   if (arb) {
     rgb = parseCssColor(arb[1]);
-  } else if (colorPart === 'white' || colorPart === 'black') {
-    rgb = parseCssColor(palette[colorPart]);
-  } else {
-    const m = /^([a-z]+)-(\d{2,3})$/.exec(colorPart);
-    if (m && Object.hasOwn(palette, m[1])) {
-      const hex = palette[m[1]]?.[m[2]];
-      if (hex) rgb = parseCssColor(hex);
-    }
-  }
-  return rgb ? { rgb, alpha } : null;
+  } else if (palette.has(colorPart)) {
+    rgb = palette.get(colorPart);
+  } else return null;
+  return { rgb, alpha };
 }
 
 function compositeOver(fgRgb, alpha, bgRgb) {
@@ -287,97 +619,144 @@ function twSpacingToPx(val) {
 }
 
 function isDarkColorUtility(token, kind) {
-  if (!token.startsWith(`dark:${kind}-`)) return false;
-  const rest = token.slice(`dark:${kind}-`.length).split('/')[0];
+  if (!token.startsWith('dark:')) return false;
+  const utility = stripTailwindImportant(token.slice(5));
+  if (!utility.startsWith(`${kind}-`)) return false;
+  const rest = utility.slice(kind.length + 1).split('/')[0];
   if (!rest) return false;
   if (kind === 'bg' && NON_COLOR_BG.has(rest)) return false;
-  if (kind === 'text' && (NON_COLOR_TEXT.has(rest) || /^\[\d+(?:\.\d+)?(?:px|rem|em)\]$/.test(rest))) return false;
+  if (kind === 'text' && (NON_COLOR_TEXT.has(rest) || tailwindFontSize(utility) !== null)) return false;
   if (kind === 'border' && (NON_COLOR_BORDER.has(rest) || /^[trblxyse]-\d+$/.test(rest))) return false;
   return true;
 }
 
-function isLargeTailwindText(baseTokens) {
-  let px = null;
-  for (const t of baseTokens) {
-    if (/^text-(?:2xl|3xl|4xl|5xl|6xl|7xl|8xl|9xl)$/.test(t)) return true;
-    if (t === 'text-xl') px = 20;
-    const arb = /^text-\[(\d+(?:\.\d+)?)px\]$/.exec(t);
-    if (arb) px = Number(arb[1]);
+function stripTailwindImportant(token) {
+  return token.replace(/^!|!$/g, '');
+}
+
+function tailwindFontSize(token) {
+  const match = /^text-(xs|sm|base|lg|xl|[2-9]xl|\[(?:(?:length|size):)?\d*\.?\d+[a-z%]+\])(?:\/.+)?$/.exec(token);
+  if (!match) return null;
+  const name = match[1];
+  if (name.startsWith('[')) return name.slice(1, -1).replace(/^(?:length|size):/, '');
+  if (/^[2-9]xl$/.test(name)) return '24px';
+  return { xs: '12px', sm: '14px', base: '16px', lg: '18px', xl: '20px' }[name];
+}
+
+function tailwindTypography(tokens) {
+  const declarations = [];
+  for (const token of tokens) {
+    const utility = stripTailwindImportant(token);
+    const priority = utility === token ? '' : ' !important';
+    const size = tailwindFontSize(utility);
+    if (size !== null) declarations.push({ name: 'font-size', value: size + priority });
+    const match = /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[[1-9]00\])$/.exec(utility);
+    if (match) {
+      const name = match[1];
+      const weight = /^(?:bold|extrabold|black)$/.test(name) ? 'bold' : name.replace(/^\[|\]$/g, '');
+      declarations.push({ name: 'font-weight', value: weight + priority });
+    }
   }
-  const isBold = baseTokens.some((t) => /^font-(?:bold|extrabold|black)$/.test(t));
-  return (px !== null && px >= 24) || (px !== null && px >= 18.66 && isBold);
+  return {
+    size: pickWinningDecl(declarations, 'font-size'),
+    weight: pickWinningDecl(declarations, 'font-weight'),
+  };
 }
 
 function extractClassTokens(attrs) {
-  // Direct static class="...", className="...", or className={"..."}
-  const direct = /(?<![\w:-])(?:class|className)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*["'`]([^"'`]*)["'`]\s*\})/.exec(attrs);
-  if (direct) {
-    const str = direct[1] ?? direct[2] ?? direct[3] ?? '';
-    return str ? str.split(/\s+/).filter(Boolean) : [];
-  }
-  // Support shadcn / React className={cn("...", '...')} / clsx(...) / twMerge(...)
-  const helper = /(?<![\w:-])className\s*=\s*\{\s*(?:cn|clsx|cx|twMerge|classNames)\s*\(([\s\S]*?)\)\s*\}/.exec(attrs);
-  if (helper) {
-    // Only extract unconditional string arguments (top-level strings not preceded by `&&` or `?` or `:`)
-    const argStr = helper[1];
-    const collected = [];
-    for (const m of argStr.matchAll(/(?:^|,)\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)')/g)) {
-      const chunk = m[1] ?? m[2] ?? '';
-      for (const tok of chunk.split(/\s+/)) if (tok) collected.push(tok);
-    }
-    return collected;
-  }
-  return [];
+  const attr = attrs.get('class') ?? attrs.get('classname');
+  if (!attr) return [];
+  const direct = attr.kind === 'literal' ? attr.value : readStringLiteral(attr.value);
+  if (direct !== null) return direct.split(/\s+/).filter(Boolean);
+  const helper = /^(?:cn|clsx|cx|twMerge|classNames)\s*\(([\s\S]*)\)$/.exec(attr.value);
+  if (!helper) return [];
+  return [...splitTopLevel(helper[1], ',')]
+    .flatMap(({ text }) => (readStringLiteral(text.trim()) ?? '').split(/\s+/).filter(Boolean));
 }
 
 function extractEmojis(text) {
-  const matches = text.match(/\p{Extended_Pictographic}/gu) ?? [];
-  return [...new Set(matches.filter((ch) => !/^[©®™#*\d]$/.test(ch)))];
+  const sequences = /\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?/gu;
+  const matches = text.match(sequences) ?? [];
+  return [...new Set(matches.filter((ch) => !ch.includes('\uFE0E') && !/^[©®™]$/.test(ch)))];
+}
+
+function resolveThemeColor(value, variables, seen) {
+  const raw = removeImportant(value);
+  const ref = /^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]+))?\)$/i.exec(raw);
+  if (!ref) return parseCssColor(raw);
+  const [, name, fallback] = ref;
+  if (seen.has(name)) return null;
+  if (!variables.has(name)) return fallback ? resolveThemeColor(fallback, variables, seen) : null;
+  seen.add(name);
+  return resolveThemeColor(variables.get(name).value, variables, seen);
 }
 
 function collectCssThemeOverrides(filesData, repo) {
-  for (const { source, ext } of filesData) {
-    const code = stripComments(source);
-    const isStyleFile = ['.css', '.scss', '.sass', '.less'].includes(ext);
-    if (!isStyleFile && !/<style\b/i.test(code)) continue;
-    const chunks = isStyleFile
-      ? [code]
-      : [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]);
-    for (const chunk of chunks) {
-      for (const block of extractCssBlocksLinear(chunk)) {
-        const isTheme = /^@theme\b/i.test(block.selector);
-        const isTokenBlock = isTheme || /:root\b|\[data-theme/i.test(block.selector);
-        if (!isTokenBlock) continue;
-        const decls = maskQuotedStrings(block.decls);
-        if (/(?<![\w-])--(?:color|surface|bg|ink|fg|border|accent|text-color)(?:-[\w-]+)?\s*:/i.test(decls)) {
-          repo.hasColorTokens = true;
-        }
-        if (/(?<![\w-])--(?:font-size|text-size|type-scale|fs|text)-[\w-]+\s*:/i.test(decls)
-          && !/(?<![\w-])--text-color\b/i.test(decls)) {
+  const theme = new Map();
+  const root = new Map();
+  const resetNamespaces = new Set();
+  for (const { cssBlocks } of filesData) {
+    for (const { selector, declarations } of cssBlocks) {
+      const isTheme = /^@theme\b/i.test(selector);
+      if (!/^@theme\b|:root\b|\[data-theme/i.test(selector)) continue;
+      const isGlobal = isTheme || /(?:^|,)\s*:root\s*(?:,|$)/i.test(selector);
+      for (const decl of declarations) {
+        const { name } = decl;
+        if (/^--(?:color|surface|bg|ink|fg|border|accent|text-color)(?:-|$)/i.test(name)) repo.hasColorTokens = true;
+        if (/^--(?:font-size|text-size|type-scale|fs|text)-/i.test(name) && !/^--text-color\b/i.test(name)) {
           repo.hasFontSizeTokens = true;
         }
-        if (isTheme) {
-          // Apply Tailwind v4 @theme --color-<family>-<shade> overrides into scan palette
-          for (const m of decls.matchAll(/--color-([a-z]+)-(\d{2,3})\s*:\s*([^;\r\n]+)/gi)) {
-            const family = m[1].toLowerCase();
-            const shade = m[2];
-            const val = m[3].trim();
-            if (parseCssColor(val)) {
-              if (!Object.hasOwn(repo.twPalette, family)) repo.twPalette[family] = Object.create(null);
-              if (typeof repo.twPalette[family] === 'object') {
-                repo.twPalette[family][shade] = val;
-                repo.overriddenTwColors.add(`text-${family}-${shade}`);
-              }
-            }
+        if (!isGlobal || !name.startsWith('--')) continue;
+        const reset = isTheme && /^--color-([a-z0-9-]*)\*$/i.exec(name);
+        if (reset) {
+          if (removeImportant(decl.value).toLowerCase() !== 'initial') continue;
+          resetNamespaces.add(reset[1]);
+          const prefix = name.slice(0, -1);
+          for (const key of theme.keys()) {
+            if (key.startsWith(prefix)) theme.delete(key);
           }
+        } else {
+          const target = isTheme ? theme : root;
+          const previous = target.get(name);
+          target.set(name, previous ? pickWinningDecl([previous, decl], name) : decl);
         }
       }
     }
   }
+  const resetPrefixes = [...resetNamespaces];
+  for (const token of repo.twPalette.keys()) {
+    if (resetPrefixes.some((prefix) => token.startsWith(prefix))) {
+      repo.twPalette.set(token, null);
+      repo.overriddenTwColors.add(`text-${token}`);
+    }
+  }
+
+  // Explicit :root custom properties override Tailwind's generated theme defaults.
+  const variables = new Map([...theme, ...root]);
+  for (const [name, decl] of variables) {
+    if (!/^--color-[a-z][a-z0-9-]*$/.test(name)) continue;
+    const token = name.slice('--color-'.length);
+    repo.twPalette.set(token, resolveThemeColor(decl.value, variables, new Set([decl.name])));
+    repo.overriddenTwColors.add(`text-${token}`);
+  }
 }
 
-function scanFile(source, relFile, ext, repo) {
-  const code = stripComments(source);
+function prepareFile(source, ext) {
+  const { tags, cssChunks } = STYLE_EXTENSIONS.has(ext)
+    ? { tags: [], cssChunks: [{ body: stripCssComments(source, ext !== '.css'), offset: 0 }] }
+    : readMarkup(source, ext);
+  const cssBlocks = cssChunks.flatMap(({ body, offset }) => extractCssBlocksLinear(body).map((block) => {
+    const spans = block.spans.map(([start, end]) => ({ body: body.slice(start, end), offset: offset + start }));
+    return {
+      selector: block.selector,
+      spans,
+      declarations: spans.flatMap((span) => readDeclarations(span.body, span.offset)),
+    };
+  }));
+  return { tags, cssBlocks };
+}
+
+function scanFile({ source, relFile, ext, cssBlocks, tags }, repo) {
   const locate = indexToLineMapper(source);
   const findings = [];
   const seen = new Set();
@@ -390,184 +769,102 @@ function scanFile(source, relFile, ext, repo) {
     findings.push({ rule, severity, file: relFile, line, snippet, detail });
   };
 
-  if (/\bdark:|\bprefers-color-scheme\s*:\s*dark\b|data-theme\s*=\s*["']dark["']|\.dark\b/.test(code)) {
-    repo.darkModeEnabled = true;
-  }
+  for (const { selector, spans, declarations } of cssBlocks) {
+    const isTokenBlock = /^@theme\b|:root\b|\[data-theme/i.test(selector);
+    const isDarkSelector = /\.dark\b|\[data-theme\s*=\s*["']?dark["']?\]/i.test(selector);
+    if (isDarkSelector || /\bprefers-color-scheme\s*:\s*dark\b/i.test(selector)) repo.darkModeEnabled = true;
 
-  // 1. CSS rules: linear O(n) block scan, !important-aware WCAG contrast, and token stats
-  const isStyleFile = ['.css', '.scss', '.sass', '.less'].includes(ext);
-  if (isStyleFile || /<style\b/i.test(code)) {
-    const chunks = isStyleFile
-      ? [{ body: code, offset: 0 }]
-      : [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => ({
-          body: m[1],
-          offset: m.index + m[0].indexOf('>') + 1,
-        }));
-
-    for (const { body, offset } of chunks) {
-      for (const block of extractCssBlocksLinear(body)) {
-        const selector = block.selector;
-        const decls = maskQuotedStrings(block.decls);
-        const declBaseOffset = offset + block.declStart;
-        const isTokenBlock = /^@theme\b|:root\b|\[data-theme/i.test(selector);
-        const isDarkSelector = /\.dark\b|\[data-theme=["']dark["']\]/i.test(selector);
-
-        if (!isTokenBlock) {
-          for (const hex of decls.matchAll(/#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/gi)) {
-            repo.hardcodedColors.add(hex[0].toLowerCase());
-            repo.colorHotspots.set(relFile, (repo.colorHotspots.get(relFile) ?? 0) + 1);
-          }
-          for (const fsMatch of decls.matchAll(/(?<![\w-])font-size\s*:\s*(\d+(?:\.\d+)?px)/gi)) {
-            repo.hardcodedFontSizes.add(fsMatch[1].toLowerCase());
-            repo.fontSizeHotspots.set(relFile, (repo.fontSizeHotspots.get(relFile) ?? 0) + 1);
-          }
+    if (!isTokenBlock) {
+      for (const { body } of spans) {
+        const decls = maskQuotedStrings(body);
+        for (const hex of decls.matchAll(/#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/gi)) {
+          repo.hardcodedColors.add(hex[0].toLowerCase());
+          repo.colorHotspots.set(relFile, (repo.colorHotspots.get(relFile) ?? 0) + 1);
         }
-
-        const winColor = pickWinningDecl([...decls.matchAll(/(?<![\w-])color\s*:\s*([^;\r\n]+)/gi)]);
-        const winBg = pickWinningDecl([...decls.matchAll(/(?<![\w-])background(?:-color)?\s*:\s*([^;\r\n]+)/gi)]);
-        const winFs = pickWinningDecl([...decls.matchAll(/(?<![\w-])font-size\s*:\s*([^;\r\n]+)/gi)]);
-        const winFw = pickWinningDecl([...decls.matchAll(/(?<![\w-])font-weight\s*:\s*([^;\r\n]+)/gi)]);
-
-        const fgRaw = winColor?.[1]?.trim();
-        const fgRgb = parseCssColor(fgRaw);
-        const bgParsed = extractCssBackgroundColor(winBg?.[1]);
-
-        if (fgRgb && bgParsed?.rgb) {
-          const px = parsePx(winFs?.[1]?.replace(/!important\b/gi, '').trim());
-          const bold = /^(?:bold|[7-9]00)$/i.test(winFw?.[1]?.replace(/!important\b/gi, '').trim() ?? '');
-          const isLarge = (px !== null && px >= 24) || (px !== null && px >= 18.66 && bold);
-          const threshold = isLarge ? 3.0 : 4.5;
-          const ratio = contrastRatio(fgRgb, bgParsed.rgb);
-          if (ratio < threshold) {
-            add(
-              declBaseOffset + (winColor?.index ?? 0),
-              'low-contrast-text',
-              'high',
-              `Contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between color "${fgRaw}" and background "${bgParsed.raw}".`,
-            );
-          }
-        } else if (fgRgb && !bgParsed && !isDarkSelector && !isTokenBlock) {
-          const ratioOnWhite = contrastRatio(fgRgb, [255, 255, 255]);
-          const [r, g, b] = fgRgb;
-          const isNearGray = Math.max(r, g, b) - Math.min(r, g, b) <= 18;
-          if (isNearGray && ratioOnWhite < 2.6 && ratioOnWhite > 1.15) {
-            add(
-              declBaseOffset + (winColor?.index ?? 0),
-              'low-contrast-text',
-              'medium',
-              `Washed-out gray text color "${fgRaw}" (${ratioOnWhite.toFixed(2)}:1 on white). Verify actual surface contrast meets >= 4.5:1.`,
-            );
-          }
+        for (const size of decls.matchAll(/(?<![\w-])font-size\s*:\s*(\d+(?:\.\d+)?px)/gi)) {
+          repo.hardcodedFontSizes.add(size[1].toLowerCase());
+          repo.fontSizeHotspots.set(relFile, (repo.fontSizeHotspots.get(relFile) ?? 0) + 1);
         }
       }
     }
-  }
 
-  // Markup checks apply to HTML / JSX / TSX / Vue / Svelte
-  if (!isStyleFile) {
-    const quoted = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/.source;
-    const expr = String.raw`\{(?:${quoted}|[^{}"'\x60]|\{(?:${quoted}|[^{}"'\x60])*\})*\}`;
-    const attrsPattern = String.raw`(?:${quoted}|${expr}|[^<>"'{}\x60])*`;
+    const color = pickContrastColor(declarations, 'color');
+    const fgRaw = color?.color?.raw;
+    const fgRgb = color?.color?.rgb;
+    const background = pickContrastColor(declarations, 'background', 'background-color');
+    const bg = background?.color;
 
-    // 2. <img> missing alt attribute (supports Vue :alt / v-bind:alt, explicit alt alongside spread, catches alt: undefined)
-    const imgRegex = new RegExp(String.raw`<img(?=\s|\/|>)(${attrsPattern})\/?>`, 'gi');
-    for (const match of code.matchAll(imgRegex)) {
-      const prevChar = match.index > 0 ? code[match.index - 1] : '';
-      if (prevChar === '"' || prevChar === "'" || prevChar === '`') continue;
-      const attrs = match[1];
-
-      // Check explicit alt={undefined|null} first
-      if (/(?:^|\s)(?::|v-bind:)?alt\s*=\s*\{\s*(?:undefined|null)\s*\}/i.test(attrs)) {
+    if (fgRgb && bg?.rgb) {
+      const threshold = contrastThreshold(pickWinningDecl(declarations, 'font-size'), pickWinningDecl(declarations, 'font-weight'));
+      const ratio = contrastRatio(fgRgb, bg.rgb);
+      if (ratio < threshold) {
         add(
-          match.index,
-          'img-missing-alt',
+          color.index,
+          'low-contrast-text',
           'high',
-          '<img> sets alt to undefined/null (use descriptive text, or alt="" if purely decorative).',
+          `Contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between color "${fgRaw}" and background "${bg.raw}".`,
         );
-        continue;
       }
-
-      // Check explicit alt / :alt / v-bind:alt attribute
-      const strippedAttrs = attrs.replace(new RegExp(`${quoted}|${expr}`, 'g'), '');
-      if (/(?:^|\s)(?::|v-bind:)?alt(?=\s*=|\s|$)/i.test(strippedAttrs)) {
-        continue;
+    } else if (fgRgb && !background && !isDarkSelector && !isTokenBlock) {
+      const ratioOnWhite = contrastRatio(fgRgb, [255, 255, 255]);
+      const [r, g, b] = fgRgb;
+      const isNearGray = Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+      if (isNearGray && ratioOnWhite < 2.6 && ratioOnWhite > 1.15) {
+        add(
+          color.index,
+          'low-contrast-text',
+          'medium',
+          `Washed-out gray text color "${fgRaw}" (${ratioOnWhite.toFixed(2)}:1 on white). Verify actual surface contrast meets >= 4.5:1.`,
+        );
       }
+    }
+  }
 
-      // Check inline object spread {...{ ... }}
-      const inlineSpread = /\{\s*\.\.\.\s*\{([\s\S]*?)\}\s*\}/.exec(attrs);
-      if (inlineSpread) {
-        const spreadBody = inlineSpread[1];
-        const altProp = /\balt\s*:\s*([^,}\r\n]+)/.exec(spreadBody);
-        if (!altProp || /^(?:undefined|null)\b/.test(altProp[1].trim())) {
-          add(
-            match.index,
-            'img-missing-alt',
-            'high',
-            '<img> spreads an inline object missing a valid alt property.',
-          );
+  if (tags.length) {
+    for (const { name: tag, attrs, expressions, start: tagIndex, end, bodyEnd, visible } of tags) {
+      if (attrs.get('data-theme')?.value === 'dark') repo.darkModeEnabled = true;
+
+      if (tag === 'img') {
+        const bound = ext === '.vue' ? attrs.get(':alt') ?? attrs.get('v-bind:alt') : undefined;
+        const alt = bound ?? attrs.get('alt');
+        const isEmptyBinding = (value) => /^(?:undefined|null|false)$/.test(stripScriptComments(value).trim());
+        if (alt) {
+          if ((bound || alt.kind === 'expression') && isEmptyBinding(alt.value)) {
+            add(tagIndex, 'img-missing-alt', 'high', '<img> sets alt to undefined, null, or false (use descriptive text, or alt="" if purely decorative).');
+          }
+        } else if (!(ext === '.svelte' && expressions.includes('alt'))) {
+          const spreads = expressions.filter((expr) => expr.startsWith('...'));
+          const inline = spreads.map((expr) => /^\.\.\.\s*\{([\s\S]*)\}$/.exec(expr)).find(Boolean);
+          if (inline) {
+            const property = pickWinningDecl(readDeclarations(inline[1], 0, true), 'alt');
+            if (!property || (!property.isString && isEmptyBinding(property.value))) {
+              add(tagIndex, 'img-missing-alt', 'high', '<img> spreads an inline object missing a valid alt property.');
+            }
+          } else if (!spreads.length) {
+            add(tagIndex, 'img-missing-alt', 'high', '<img> is missing an alt attribute (use descriptive text, or alt="" if purely decorative).');
+          }
         }
-        continue;
       }
 
-      if (/\{\s*\.\.\./.test(attrs)) continue; // opaque props spread like {...imgProps}
-
-      add(
-        match.index,
-        'img-missing-alt',
-        'high',
-        '<img> is missing an alt attribute (use descriptive text, or alt="" if purely decorative).',
-      );
-    }
-
-    // 3. Emoji used as UI icons inside buttons, links, headings, labels, nav, tabs, badges
-    const uiTagRegex = new RegExp(
-      String.raw`<(button|a|h[1-6]|label|summary|option|th|dt)(?=\s|>)(${attrsPattern})>([\s\S]*?)<\/\1\s*>`,
-      'gi',
-    );
-    for (const match of code.matchAll(uiTagRegex)) {
-      const tag = match[1].toLowerCase();
-      const rawBody = match[3];
-      if (rawBody.length > 260) continue;
-      const visibleText = rawBody.replace(/<[^>]+>/g, ' ').replace(/\{[^}]*\}/g, ' ').trim();
-      const emojis = extractEmojis(visibleText);
-      if (emojis.length) {
-        add(
-          match.index,
-          'emoji-as-ui-icon',
-          'medium',
-          `Emoji (${emojis.slice(0, 3).join(' ')}) used inside <${tag}> UI element. Replace with a consistent SVG/icon-library glyph.`,
-        );
-      }
-    }
-
-    const chromeSpanRegex = new RegExp(
-      String.raw`<(span|div)(?=\s)(${attrsPattern})>([^<]{1,80})<\/\1\s*>`,
-      'gi',
-    );
-    for (const match of code.matchAll(chromeSpanRegex)) {
-      const attrs = match[2];
-      if (!/\b(?:icon|badge|chip|tag|tab|nav|pill|btn|menu)\b/i.test(attrs)) continue;
-      const emojis = extractEmojis(match[3]);
-      if (emojis.length) {
-        add(
-          match.index,
-          'emoji-as-ui-icon',
-          'medium',
-          `Emoji (${emojis.slice(0, 3).join(' ')}) used in UI chrome <${match[1]}>. Use a formal SVG icon instead.`,
-        );
-      }
-    }
-
-    // 4. Inspect elements with class/className (including cn/clsx), inline style, or MUI sx
-    const openTagRegex = new RegExp(String.raw`<([a-zA-Z][\w-]*)(?=\s)(${attrsPattern})\/?>`, 'g');
-    for (const match of code.matchAll(openTagRegex)) {
-      const tag = match[1].toLowerCase();
-      const attrs = match[2];
-      const tagIndex = match.index;
-      const isInteractive = tag === 'button' || tag === 'a' || /\brole\s*=\s*["']button["']/i.test(attrs);
       const tokens = extractClassTokens(attrs);
+      const isUiTag = /^(?:button|a|h[1-6]|label|summary|option|th|dt)$/.test(tag);
+      const chromeAttrs = ['id', 'role', 'data-slot'].map((name) => attrs.get(name)?.value ?? '');
+      const isChrome = /^(?:span|div)$/.test(tag)
+        && [...tokens, ...chromeAttrs].some((value) => /\b(?:icon|badge|chip|tag|tab|nav|pill|btn|menu)\b/i.test(value));
+      if (bodyEnd !== undefined && ((isUiTag && bodyEnd - end <= 260) || (isChrome && bodyEnd - end <= 80))) {
+        const emojis = extractEmojis(visible.text.slice(end - visible.start, bodyEnd - visible.start));
+        if (emojis.length) {
+          const sample = emojis.slice(0, 3).join(' ');
+          const detail = isUiTag
+            ? `Emoji (${sample}) used inside <${tag}> UI element. Replace with a consistent SVG/icon-library glyph.`
+            : `Emoji (${sample}) used in UI chrome <${tag}>. Use a formal SVG icon instead.`;
+          add(tagIndex, 'emoji-as-ui-icon', 'medium', detail);
+        }
+      }
 
+      const isInteractive = tag === 'button' || tag === 'a' || attrs.get('role')?.value === 'button';
       if (tokens.length) {
+        if (tokens.some((token) => /\bdark:/.test(token))) repo.darkModeEnabled = true;
         for (const token of tokens) {
           const arbHex = /-\[(#[0-9a-f]{3}|#[0-9a-f]{6})\]$/i.exec(token);
           if (arbHex) {
@@ -581,9 +878,11 @@ function scanFile(source, relFile, ext, repo) {
           }
         }
 
-        const baseTokens = tokens.filter((t) => !t.includes(':'));
-        const darkTokens = tokens.filter((t) => t.startsWith('dark:') && !t.slice(5).includes(':')).map((t) => t.slice(5));
-        const threshold = isLargeTailwindText(baseTokens) ? 3.0 : 4.5;
+        const isBaseToken = (token) => !/^[^[]*:/.test(token);
+        const baseTokens = tokens.filter(isBaseToken);
+        const darkTokens = tokens.filter((token) => token.startsWith('dark:')).map((token) => token.slice(5)).filter(isBaseToken);
+        const baseType = tailwindTypography(baseTokens);
+        const threshold = contrastThreshold(baseType.size, baseType.weight);
 
         const pickColors = (list) => {
           let fg = null;
@@ -592,13 +891,13 @@ function scanFile(source, relFile, ext, repo) {
             const maybeFg = parseTailwindColorWithAlpha(t, 'text-', repo.twPalette);
             if (maybeFg) fg = { token: t, ...maybeFg };
             const maybeBg = parseTailwindColorWithAlpha(t, 'bg-', repo.twPalette);
-            if (maybeBg && maybeBg.alpha >= 1) bg = { token: t, ...maybeBg };
+            if (maybeBg) bg = { token: t, ...maybeBg };
           }
           return { fg, bg };
         };
 
         const baseColors = pickColors(baseTokens);
-        if (baseColors.fg && baseColors.bg) {
+        if (baseColors.fg?.rgb && baseColors.bg?.rgb && baseColors.bg.alpha === 1) {
           const effectiveFg = compositeOver(baseColors.fg.rgb, baseColors.fg.alpha, baseColors.bg.rgb);
           const ratio = contrastRatio(effectiveFg, baseColors.bg.rgb);
           if (ratio < threshold) {
@@ -609,7 +908,7 @@ function scanFile(source, relFile, ext, repo) {
               `Contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between "${baseColors.fg.token}" and "${baseColors.bg.token}".`,
             );
           }
-        } else if (baseColors.fg && WASHED_OUT_TW_TEXT.has(baseColors.fg.token) && !baseColors.bg && !repo.overriddenTwColors.has(baseColors.fg.token)) {
+        } else if (baseColors.fg?.rgb && WASHED_OUT_TW_TEXT.has(baseColors.fg.token) && !baseColors.bg && !repo.overriddenTwColors.has(baseColors.fg.token)) {
           add(
             tagIndex,
             'low-contrast-text',
@@ -620,17 +919,19 @@ function scanFile(source, relFile, ext, repo) {
 
         if (darkTokens.length) {
           const darkColors = pickColors(darkTokens);
+          const darkType = tailwindTypography([...baseTokens, ...darkTokens]);
+          const darkThreshold = contrastThreshold(darkType.size, darkType.weight);
           const dFg = darkColors.fg ?? baseColors.fg;
           const dBg = darkColors.bg ?? baseColors.bg;
-          if (dFg && dBg && (darkColors.fg || darkColors.bg)) {
+          if (dFg?.rgb && dBg?.rgb && dBg.alpha === 1 && (darkColors.fg || darkColors.bg || darkThreshold !== threshold)) {
             const effectiveDarkFg = compositeOver(dFg.rgb, dFg.alpha, dBg.rgb);
             const ratio = contrastRatio(effectiveDarkFg, dBg.rgb);
-            if (ratio < threshold) {
+            if (ratio < darkThreshold) {
               add(
                 tagIndex,
                 'low-contrast-text',
                 'high',
-                `Dark-mode contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between "${darkColors.fg ? `dark:${darkColors.fg.token}` : baseColors.fg.token}" and "${darkColors.bg ? `dark:${darkColors.bg.token}` : baseColors.bg.token}".`,
+                `Dark-mode contrast ${ratio.toFixed(2)}:1 (< ${darkThreshold}:1 WCAG AA) between "${darkColors.fg ? `dark:${dFg.token}` : dFg.token}" and "${darkColors.bg ? `dark:${dBg.token}` : dBg.token}".`,
               );
             }
           }
@@ -641,8 +942,7 @@ function scanFile(source, relFile, ext, repo) {
           let hPx = null;
           let minWPx = 0;
           let minHPx = 0;
-          let padX = 0;
-          let padY = 0;
+          const padding = new Map();
 
           for (const t of baseTokens) {
             let m;
@@ -662,23 +962,23 @@ function scanFile(source, relFile, ext, repo) {
               const px = twSpacingToPx(m[1]);
               if (px !== null) minHPx = Math.max(minHPx, px);
             }
-            if ((m = /^p-(.+)$/.exec(t))) {
-              const px = twSpacingToPx(m[1]);
-              if (px !== null) { padX = Math.max(padX, px); padY = Math.max(padY, px); }
-            }
-            if ((m = /^px-(.+)$/.exec(t))) {
-              const px = twSpacingToPx(m[1]);
-              if (px !== null) padX = Math.max(padX, px);
-            }
-            if ((m = /^py-(.+)$/.exec(t))) {
-              const px = twSpacingToPx(m[1]);
-              if (px !== null) padY = Math.max(padY, px);
+            if ((m = /^p([xytrblse]?)-(.+)$/.exec(t))) {
+              const px = twSpacingToPx(m[2]);
+              if (px !== null) padding.set(m[1], px);
             }
           }
 
+          const contentBox = baseTokens.lastIndexOf('box-content') > baseTokens.lastIndexOf('box-border');
+          const pad = (side, axis, logical) => padding.get(side) ?? padding.get(logical) ?? padding.get(axis) ?? padding.get('') ?? 0;
+          const padX = pad('l', 'x', 's') + pad('r', 'x', 'e');
+          const padY = pad('t', 'y') + pad('b', 'y');
+          const renderedSize = (size, min, pad) => contentBox ? Math.max(size, min) + pad : Math.max(size, min, pad);
           const badAxes = [];
-          if (wPx !== null && wPx < 32 && minWPx < 32 && padX < 12) badAxes.push(`width:${wPx}px`);
-          if (hPx !== null && hPx < 32 && minHPx < 32 && padY < 12) badAxes.push(`height:${hPx}px`);
+          for (const [axis, declared, min, pad] of [['width', wPx, minWPx, padX], ['height', hPx, minHPx, padY]]) {
+            if (declared === null) continue;
+            const rendered = renderedSize(declared, min, pad);
+            if (rendered < 32) badAxes.push(`${axis}:${rendered}px`);
+          }
           if (badAxes.length) {
             add(
               tagIndex,
@@ -711,48 +1011,41 @@ function scanFile(source, relFile, ext, repo) {
         }
       }
 
-      // Inspect inline style="..." / style={{...}} / MUI sx={{...}} for contrast & small hit targets
-      const inlineMatch = /\b(?:style|sx)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\{([\s\S]*?)\}\})/.exec(attrs);
-      const styleBody = inlineMatch ? (inlineMatch[1] ?? inlineMatch[2] ?? inlineMatch[3] ?? '') : '';
+      // Inspect style="...", React style={{...}} and MUI sx={{...}}.
+      const style = attrs.get('style') ?? attrs.get('sx');
+      const isObject = style?.kind === 'expression';
+      const object = isObject ? /^\{([\s\S]*)\}$/.exec(style.value) : null;
+      const styleBody = isObject ? object?.[1] : style?.value;
       if (styleBody) {
-        const readColorProp = (propRegex) => {
-          const m = [...styleBody.matchAll(propRegex)].at(-1);
-          if (!m) return null;
-          const raw = (m[1] ?? m[2] ?? '').trim();
-          const rgb = parseCssColor(raw);
-          return rgb ? { raw, rgb } : null;
-        };
-        const inlineFg = readColorProp(/(?<![\w-])color\s*:\s*(?:["']([^"']+)["']|([^;,}\r\n]+))/gi);
-        const inlineBg = readColorProp(/(?<![\w-])(?:backgroundColor|background-color|background|bgcolor)\s*:\s*(?:["']([^"']+)["']|([^;,}\r\n]+))/gi);
-        if (inlineFg && inlineBg) {
-          const fsInline = [...styleBody.matchAll(/(?<![\w-])font(?:-size|Size)\s*:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?/gi)].at(-1);
-          const fwInline = [...styleBody.matchAll(/(?<![\w-])font(?:-weight|Weight)\s*:\s*['"]?(bold|[7-9]00)['"]?/gi)].at(-1);
-          const px = fsInline ? Number(fsInline[1]) : null;
-          const isLarge = (px !== null && px >= 24) || (px !== null && px >= 18.66 && Boolean(fwInline));
-          const threshold = isLarge ? 3.0 : 4.5;
-          const ratio = contrastRatio(inlineFg.rgb, inlineBg.rgb);
+        const body = isObject ? styleBody : stripCssComments(styleBody);
+        const declarations = readDeclarations(body, 0, isObject);
+        const fg = pickContrastColor(declarations, 'color')?.color;
+        const bg = pickContrastColor(declarations, 'background', 'background-color', 'bgcolor')?.color;
+        if (fg && bg) {
+          const threshold = contrastThreshold(pickWinningDecl(declarations, 'font-size'), pickWinningDecl(declarations, 'font-weight'));
+          const ratio = contrastRatio(fg.rgb, bg.rgb);
           if (ratio < threshold) {
             add(
               tagIndex,
               'low-contrast-text',
               'high',
-              `Inline style contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between "${inlineFg.raw}" and "${inlineBg.raw}".`,
+              `Inline style contrast ${ratio.toFixed(2)}:1 (< ${threshold}:1 WCAG AA) between "${fg.raw}" and "${bg.raw}".`,
             );
           }
         }
 
         if (isInteractive) {
-          const readDim = (propRegex) => {
-            const m = [...styleBody.matchAll(propRegex)].at(-1);
-            return m ? Number(m[1]) : null;
-          };
-          const w = readDim(/(?<![\w-])width\s*:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?(?=\s*[;,}]|$)/gi);
-          const h = readDim(/(?<![\w-])height\s*:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?(?=\s*[;,}]|$)/gi);
-          const minW = readDim(/(?<![\w-])min(?:-width|Width)\s*:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?(?=\s*[;,}]|$)/gi) ?? 0;
-          const minH = readDim(/(?<![\w-])min(?:-height|Height)\s*:\s*['"]?(\d+(?:\.\d+)?)(?:px)?['"]?(?=\s*[;,}]|$)/gi) ?? 0;
           const badInline = [];
-          if (w !== null && w < 32 && minW < 32) badInline.push(`width:${w}px`);
-          if (h !== null && h < 32 && minH < 32) badInline.push(`height:${h}px`);
+          for (const name of ['width', 'height']) {
+            const dimension = pickWinningDecl(declarations, name);
+            const minimum = pickWinningDecl(declarations, `min-${name}`);
+            const size = (decl) => {
+              const value = removeImportant(decl?.value);
+              return decl?.isNumber || value === '0' ? Number(value) : parsePx(value);
+            };
+            const px = size(dimension);
+            if (px !== null && px < 32 && (size(minimum) ?? 0) < 32) badInline.push(`${name}:${px}px`);
+          }
           if (badInline.length) {
             add(
               tagIndex,
@@ -800,7 +1093,7 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
     const relFile = path.relative(target, filename).split(path.sep).join('/');
     const ext = path.extname(filename).toLowerCase();
     const source = fs.readFileSync(filename, 'utf8');
-    filesData.push({ relFile, ext, source });
+    filesData.push({ relFile, ext, source, ...prepareFile(source, ext) });
     filesScanned += 1;
   }
 
@@ -808,8 +1101,8 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
   collectCssThemeOverrides(filesData, repo);
 
   // Pass 2: run visual hygiene checks using resolved theme tokens
-  for (const { relFile, ext, source } of filesData) {
-    for (const finding of scanFile(source, relFile, ext, repo)) findings.push(finding);
+  for (const file of filesData) {
+    for (const finding of scanFile(file, repo)) findings.push(finding);
   }
 
   if (repo.darkModeEnabled) {

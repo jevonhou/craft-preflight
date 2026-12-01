@@ -107,7 +107,7 @@
     { "name": "Noto Serif KR", "aliases": ["Noto Serif CJK KR"], "license": "OFL-1.1", "category": "cjk", "source": "Google Fonts / Noto CJK" },
     { "name": "Source Han Sans SC", "aliases": ["Source Han Sans", "Source Han Sans CN", "Source Han Sans TC", "Source Han Sans HC", "Source Han Sans K", "思源黑体", "思源黑体 CN", "思源黑体 SC"], "license": "OFL-1.1", "category": "cjk", "source": "adobe-fonts/source-han-sans" },
     { "name": "Source Han Serif SC", "aliases": ["Source Han Serif", "Source Han Serif CN", "Source Han Serif TC", "思源宋体", "思源宋体 CN", "思源宋体 SC"], "license": "OFL-1.1", "category": "cjk", "source": "adobe-fonts/source-han-serif" },
-    { "name": "LXGW WenKai", "aliases": ["LXGW WenKai Screen", "LXGW WenKai TC", "LXGW WenKai Mono", "LXGW Neo XiHei", "霞鹜文楷", "霞鹜文楷屏幕阅读版"], "license": "OFL-1.1", "category": "cjk", "source": "lxgw/LxgwWenKai" },
+    { "name": "LXGW WenKai", "aliases": ["LXGW WenKai Screen", "LXGW WenKai TC", "LXGW WenKai Mono", "霞鹜文楷", "霞鹜文楷屏幕阅读版"], "license": "OFL-1.1", "category": "cjk", "source": "lxgw/LxgwWenKai" },
     { "name": "Smiley Sans", "aliases": ["得意黑"], "license": "OFL-1.1", "category": "cjk", "source": "atelier-anchor/smiley-sans" },
     { "name": "Zhuque Fangsong", "aliases": ["朱雀仿宋"], "license": "OFL-1.1", "category": "cjk", "source": "TrionesType/zhuque" },
     { "name": "ZCOOL XiaoWei", "aliases": ["站酷小薇LOGO体"], "license": "OFL-1.1", "category": "cjk", "source": "Google Fonts" },
@@ -119,6 +119,7 @@
     { "name": "Liu Jian Mao Cao", "license": "OFL-1.1", "category": "cjk", "source": "Google Fonts" }
   ],
   "verifyRequired": [
+    { "name": "LXGW Neo XiHei", "aliases": ["霞鹜新晰黑"], "license": "IPA Font License 1.0", "upstream": "https://github.com/lxgw/LxgwNeoXiHei/blob/main/LICENSE.md", "note": "IPA Font License 1.0 permits commercial use and differs from OFL-1.1. Verify Articles 2 and 3 for redistribution and web/app embedding obligations." },
     { "name": "Alibaba PuHuiTi", "aliases": ["Alibaba PuHuiTi 2.0", "Alibaba PuHuiTi 3.0", "Alibaba Sans", "阿里巴巴普惠体", "阿里巴巴普惠体 2.0", "阿里巴巴普惠体 3.0"], "license": "Alibaba Custom Free Commercial EULA", "note": "Verify exact version (2.0/3.0) and Alibaba's official commercial EULA terms (non-OFL; redistribution/modification limits apply)." },
     { "name": "Alimama ShuHeiTi", "aliases": ["Alimama FangYuanTi", "Alimama DaoLiTi", "Alimama Agile", "阿里妈妈数黑体", "阿里妈妈方圆体", "阿里妈妈刀隶体"], "license": "Alibaba Custom Free Commercial EULA", "note": "Verify official Alimama font license terms before packaging or redistribution." },
     { "name": "HarmonyOS Sans", "aliases": ["HarmonyOS Sans SC", "HarmonyOS Sans TC"], "license": "Huawei HarmonyOS Sans License", "note": "Free for commercial use under Huawei's dedicated license (non-OFL); confirm no prohibited redistribution or modification." },

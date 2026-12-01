@@ -16,7 +16,7 @@ AI coding tools build screens fast — and reliably trip over two last-mile rele
 1. **Commercial font licensing traps** (`preflight-fonts`): silently dropping `PingFang SC`, `Microsoft YaHei`, `SF Pro`, `Proxima Nova`, or unverified font binaries into production deliveries
 2. **Rough visual hygiene** (`preflight-visual`): Emoji masquerading as UI icons, washed-out low-contrast gray copy, tiny hit targets, missing `alt` tags, hardcoded color/type sprawl, dark-mode gaps, and uninspected alignment/truncation
 
-`craft-preflight` pairs **designer-grade pre-ship skills** with **zero-dependency Node.js static scanners** (`Node >= 18`) so your coding agent audits real code first, then verifies the live canvas. Works out of the box with **Claude Code**, **Codex CLI**, **Google Antigravity**, **DeepSeek Harness**, **Cursor**, and any agent supporting standard `SKILL.md` — with zero always-on context injection, zero background daemons, and zero external dependencies.
+`craft-preflight` pairs **designer-grade pre-ship skills** with **zero-dependency Node.js static scanners** (`Node >= 18.13`) so your coding agent audits real code first, then verifies the live canvas. Works out of the box with **Claude Code**, **Codex CLI**, **Google Antigravity**, **DeepSeek Harness**, **Cursor**, and any agent supporting standard `SKILL.md` — with zero always-on context injection, zero background daemons, and zero external dependencies.
 
 *(Companion repo to [`coding-to-craft`](https://github.com/jevonhou/coding-to-craft): `coding-to-craft` elevates UX/motion & architecture; `craft-preflight` guards pre-ship font legality & visual craft.)*
 
@@ -39,7 +39,7 @@ No commands or terminology needed — speak naturally and the right skill trigge
 - **Full pre-ship visual QA**: *"We're about to ship — run a full font-license and visual preflight across desktop, mobile, and light/dark themes."*
 
 <details>
-<summary>Manual CLI installation (for advanced users)</summary>
+<summary>Manual CLI installation (macOS / Linux Bash; on Windows copy <code>skills/*</code> into your agent's skills directory)</summary>
 
 ```bash
 git clone https://github.com/jevonhou/craft-preflight.git
@@ -88,8 +88,8 @@ ln -s "$(pwd)/skills/preflight-visual" ~/.dsh/skills/preflight-visual
 ### Four-Tier Font License Model (`font-whitelist.json`)
 
 1. **Tier 1 · Safe Commercial (`OFL-1.1` / `Apache-2.0` / `MIT` / `UFL-1.0`)**: Approved mainstream Latin & CJK open typefaces (`Inter`, `Plus Jakarta Sans`, `Geist`, `JetBrains Mono`, `Noto Sans SC`, `Source Han Sans/Serif`, `LXGW WenKai`, `Smiley Sans`, etc.).
-2. **Tier 2 · Verify Version / Vendor EULA**: Conditionally free vendor fonts with custom non-OFL licenses (`Alibaba PuHuiTi`, `HarmonyOS Sans`, `MiSans`, `OPPO Sans`, Fontshare families, Typekit subscriptions) — flagged `medium` so version and license terms are explicitly verified.
-3. **Tier 3 · Restricted / Paid (`high`)**: Paid commercial foundries (`Proxima Nova`, `Gotham`, `Avenir`, `DIN`, `Circular`, `方正*`, `汉仪*`, etc.) plus proprietary OS fonts (`PingFang SC`, `Microsoft YaHei`, `SF Pro`, `Helvetica Neue`) when embedded via `@font-face`, bundled locally, or used as primary fonts.
+2. **Tier 2 · Verify Version / Vendor EULA (`medium`)**: Conditionally free vendor fonts with custom non-OFL licenses (`Alibaba PuHuiTi`, `HarmonyOS Sans`, `MiSans`, `OPPO Sans`, `LXGW Neo XiHei` [IPA Font License 1.0], Fontshare families, Typekit subscriptions) plus proprietary OS fonts (`PingFang SC`, `Microsoft YaHei`, `SF Pro`, `Helvetica Neue`) referenced in browser-only primary CSS stacks — flagged `medium` so version, redistribution, or non-OS export scope is explicitly verified.
+3. **Tier 3 · Restricted / Paid (`high`)**: Paid commercial foundries (`Proxima Nova`, `Gotham`, `Avenir`, `DIN`, `Circular`, `方正*`, `汉仪*`, etc.) plus proprietary OS fonts when embedded via `@font-face` or bundled as local font binaries.
 4. **Tier 4 · CSS Generic Keywords**: `system-ui`, `sans-serif`, `serif`, `monospace`, `ui-sans-serif`, `ui-monospace` — automatically exempted. Trailing OS fallbacks after an open font downgrade to a low-noise `system-fallback-notice`.
 
 > **Disclaimer**: The built-in whitelist is an engineering preflight guard compiled from public official licenses and is **not formal legal advice**. Always verify the upstream `LICENSE` file for the exact font version before commercial release.
