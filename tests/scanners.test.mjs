@@ -570,7 +570,7 @@ test('visual markup checks honor JS strings, template text, comments and top-lev
   ]);
 });
 
-test('JSX inside attribute expressions is audited without contributing the enclosing element’s text', (t) => {
+test("JSX inside attribute expressions is audited without contributing the enclosing element's text", (t) => {
   const root = fixture(t, {
     'view.tsx': [
       'export const View = () => <>',
