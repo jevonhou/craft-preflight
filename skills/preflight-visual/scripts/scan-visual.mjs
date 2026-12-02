@@ -267,7 +267,8 @@ function readMarkup(source, ext) {
           const end = endTag.exec(source);
           if (tag.name === 'style') {
             const lang = tag.attrs.get('lang')?.value;
-            cssChunks.push({ body: stripCssComments(source.slice(i, end?.index), /^(?:scss|sass|less)$/i.test(lang)), offset: i });
+            const scoped = (ext === '.vue' && tag.attrs.has('scoped')) || ext === '.svelte' || ext === '.html' || ext === '.htm';
+            cssChunks.push({ body: stripCssComments(source.slice(i, end?.index), /^(?:scss|sass|less)$/i.test(lang)), offset: i, scoped });
           }
           i = end ? endTag.lastIndex : source.length;
           continue;
@@ -335,7 +336,8 @@ function extractCssBlocksLinear(css) {
       const selector = css.slice(segStart, i).trim();
       const parent = stack.at(-1);
       if (parent && segStart > parent.declStart) parent.spans.push([parent.declStart, segStart]);
-      stack.push({ selector, declStart: i + 1, spans: [] });
+      const unconditional = !parent || (parent.unconditional && /^@layer(?:\s|$)/i.test(parent.selector));
+      stack.push({ selector, unconditional, declStart: i + 1, spans: [] });
       segStart = i + 1;
       continue;
     }
@@ -695,8 +697,27 @@ function collectCssThemeOverrides(filesData, repo) {
   const theme = new Map();
   const root = new Map();
   const resetNamespaces = new Set();
-  for (const { cssBlocks } of filesData) {
-    for (const { selector, declarations } of cssBlocks) {
+  for (const file of filesData) {
+    const allowGlobal = file.ext !== '.html' && file.ext !== '.htm';
+    for (const { selector, unconditional, spans, declarations, scoped } of file.cssBlocks) {
+      const hasStyling = declarations.length > 0
+        || spans.some(({ body }) => /(?:^|[;{}])\s*@apply\s+[^;{}]+/i.test(maskQuotedStrings(body)));
+      if (hasStyling && unconditional && !selector.startsWith('@')) {
+        for (const { text: rawPart } of splitTopLevel(selector, ',')) {
+          const trimmed = rawPart.trim();
+          const globalWrap = allowGlobal ? /^:global\(\s*([\s\S]+?)\s*\)$/.exec(trimmed) : null;
+          const part = globalWrap ? globalWrap[1].trim() : trimmed;
+          const match = /^(div|p|\*)?\[\s*role\s*=\s*(?:(["'])(status|alert)\2|(status|alert))(?:\s+([is]))?\s*\]$/i.exec(part);
+          if (!match) continue;
+          const rawRoleVal = match[3] ?? match[4];
+          const flag = match[5]?.toLowerCase();
+          if (flag !== 'i' && rawRoleVal !== rawRoleVal.toLowerCase()) continue;
+          const tagKey = (match[1] ?? '*').toLowerCase();
+          const roleKey = rawRoleVal.toLowerCase();
+          const targetRoles = scoped && !globalWrap ? file.styledRoles : repo.styledRoles;
+          targetRoles.add(`${tagKey}:${roleKey}`);
+        }
+      }
       const isTheme = /^@theme\b/i.test(selector);
       if (!/^@theme\b|:root\b|\[data-theme/i.test(selector)) continue;
       const isGlobal = isTheme || /(?:^|,)\s*:root\s*(?:,|$)/i.test(selector);
@@ -743,20 +764,22 @@ function collectCssThemeOverrides(filesData, repo) {
 
 function prepareFile(source, ext) {
   const { tags, cssChunks } = STYLE_EXTENSIONS.has(ext)
-    ? { tags: [], cssChunks: [{ body: stripCssComments(source, ext !== '.css'), offset: 0 }] }
+    ? { tags: [], cssChunks: [{ body: stripCssComments(source, ext !== '.css'), offset: 0, scoped: false }] }
     : readMarkup(source, ext);
-  const cssBlocks = cssChunks.flatMap(({ body, offset }) => extractCssBlocksLinear(body).map((block) => {
+  const cssBlocks = cssChunks.flatMap(({ body, offset, scoped = false }) => extractCssBlocksLinear(body).map((block) => {
     const spans = block.spans.map(([start, end]) => ({ body: body.slice(start, end), offset: offset + start }));
     return {
       selector: block.selector,
+      unconditional: block.unconditional,
+      scoped,
       spans,
       declarations: spans.flatMap((span) => readDeclarations(span.body, span.offset)),
     };
   }));
-  return { tags, cssBlocks };
+  return { tags, cssBlocks, styledRoles: new Set() };
 }
 
-function scanFile({ source, relFile, ext, cssBlocks, tags }, repo) {
+function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) {
   const locate = indexToLineMapper(source);
   const findings = [];
   const seen = new Set();
@@ -842,6 +865,60 @@ function scanFile({ source, relFile, ext, cssBlocks, tags }, repo) {
             }
           } else if (!spreads.length) {
             add(tagIndex, 'img-missing-alt', 'high', '<img> is missing an alt attribute (use descriptive text, or alt="" if purely decorative).');
+          }
+        }
+      }
+
+      if ((tag === 'div' || tag === 'p') && !(SCRIPT_EXTENSIONS.has(ext) && /^[A-Z]/.test(source[tagIndex + 1] ?? ''))) {
+        const readStaticString = (attr, bound) => {
+          if (!attr) return '';
+          if (bound || attr.kind === 'expression') {
+            const clean = stripScriptComments(attr.value).trim();
+            const literal = /^(['"])([^'"]*)\1$|^`([^`$]*)`$/.exec(clean);
+            return literal ? (literal[2] ?? literal[3]) : '';
+          }
+          return attr.value;
+        };
+        const boundRole = ext === '.vue' ? attrs.get(':role') ?? attrs.get('v-bind:role') : undefined;
+        const rawRole = readStaticString(boundRole ?? attrs.get('role'), Boolean(boundRole));
+        const role = rawRole.trim().toLowerCase();
+        const hasStyledRole = (set) => rawRole.toLowerCase() === role && (set.has(`*:${role}`) || set.has(`${tag}:${role}`));
+        if ((role === 'status' || role === 'alert') && !hasStyledRole(repo.styledRoles) && !hasStyledRole(styledRoles)) {
+          let hasBody = false;
+          if (bodyEnd !== undefined) {
+            const rawBody = source.slice(end, bodyEnd).replace(/<!--[\s\S]*?-->/g, '');
+            const cleanedBody = rawBody.replace(/\{([^{}]*)\}/g, (_, inner) => stripScriptComments(inner).trim());
+            hasBody = cleanedBody.trim().length > 0;
+          }
+          if (hasBody) {
+            const hasStyleHook = [...attrs.keys()].some((name) => {
+              const baseName = ext === '.vue' ? name.replace(/^(?:v-bind:|:)/i, '') : name;
+              return /^(?:class|classname|style|sx|css|id|v-bind)$|^data-|^class:|^style:/i.test(baseName);
+            });
+            const hasSpread = expressions.some((expr) => expr.startsWith('...'));
+            const hasSvelteStyleShorthand = ext === '.svelte' && expressions.some((expr) => /^(?:style|class|id)$/.test(expr.trim()));
+            const boundHidden = ext === '.vue' ? attrs.get(':hidden') ?? attrs.get('v-bind:hidden') : undefined;
+            const hiddenAttr = boundHidden ?? attrs.get('hidden');
+            const isHidden = Boolean(hiddenAttr) && (
+              boundHidden || hiddenAttr.kind === 'expression'
+                ? /^(?:true|['"]true['"]|['"]hidden['"]|['"]until-found['"])$/i.test(stripScriptComments(hiddenAttr.value).trim())
+                : true
+            );
+            const boundAriaHidden = ext === '.vue' ? attrs.get(':aria-hidden') ?? attrs.get('v-bind:aria-hidden') : undefined;
+            const ariaHiddenAttr = boundAriaHidden ?? attrs.get('aria-hidden');
+            const isAriaHidden = Boolean(ariaHiddenAttr) && (
+              boundAriaHidden || ariaHiddenAttr.kind === 'expression'
+                ? /^(?:true|['"]true['"])$/i.test(stripScriptComments(ariaHiddenAttr.value).trim())
+                : ariaHiddenAttr.value.trim().toLowerCase() === 'true'
+            );
+            if (!hasStyleHook && !hasSpread && !hasSvelteStyleShorthand && !isHidden && !isAriaHidden) {
+              add(
+                tagIndex,
+                'unstyled-status-region',
+                'low',
+                `Bare <${tag} role="${role}"> has no styling attributes or matching [role="${role}"] CSS rule. Verify layout, contrast, and container clipping when triggered live.`,
+              );
+            }
           }
         }
       }
@@ -1075,6 +1152,7 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
     hasFontSizeTokens: false,
     twPalette: createPalette(),
     overriddenTwColors: new Set(),
+    styledRoles: new Set(),
     hardcodedColors: new Set(),
     hardcodedFontSizes: new Set(),
     colorHotspots: new Map(),

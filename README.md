@@ -130,6 +130,7 @@ node skills/preflight-visual/scripts/scan-visual.mjs /path/to/your-app --json --
 - `emoji-as-ui-icon` (`medium`) — Raw Emoji used inside interactive/UI chrome (`<button>`, `<a>`, headings, tabs, badges)
 - `small-hit-target` (`medium`) — Interactive controls with explicit dimensions `< 32px` without safe padding/minimum target size
 - `dark-mode-gap` (`medium`) — Hardcoded light utilities (`bg-white`, `text-gray-900`, `border-gray-200`) missing `dark:*` overrides in dark-mode repos
+- `unstyled-status-region` (`low`) — Bare non-empty `<div role="status|alert">` / `<p role="status|alert">` without styling attributes, style hooks, or matching `[role="..."]` CSS rules (lead to inspect layout, contrast, and container clipping live)
 - `hardcoded-design-tokens` (`low`) — Repository-level hotspot summary when raw hex colors or arbitrary pixel font sizes sprawl without centralized tokens
 
 ---

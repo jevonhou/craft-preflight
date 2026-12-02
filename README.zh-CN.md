@@ -128,6 +128,7 @@ node skills/preflight-visual/scripts/scan-visual.mjs /path/to/your-app --json --
 - `emoji-as-ui-icon`（`medium`）：按钮、链接、标题、标签、导航等 UI 控件中用 Emoji 充当图标
 - `small-hit-target`（`medium`）：交互控件显式声明 `< 32px` 尺寸且无安全热区兜底
 - `dark-mode-gap`（`medium`）：已开启暗黑模式的项目中，硬编码 `bg-white` / `text-gray-900` / `border-gray-200` 却漏配 `dark:*`
+- `unstyled-status-region`（`low`）：缺少样式属性、样式钩子及匹配 `[role="status"|"alert"]` CSS 规则的非空裸 `<div role="status|alert">` / `<p role="status|alert">`（提示实屏核对布局、对比度与容器裁切）
 - `hardcoded-design-tokens`（`low`）：缺乏集中式 CSS 变量时，对散落的硬编码 Hex 色值与任意像素字号做仓库级热点汇总
 
 ---

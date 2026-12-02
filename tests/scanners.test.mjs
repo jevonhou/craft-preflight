@@ -811,3 +811,75 @@ test('fixed border-box hit targets still need adequate dimensions despite paddin
     [9, 'small-hit-target', 'height:28px'],
   ]);
 });
+
+test('scan-visual flags bare unstyled status/alert regions at low severity without false positives', (t) => {
+  const root = fixture(t, {
+    'Banner.tsx': [
+      'const P = ({ children }: { children: string }) => <p>{children}</p>;',
+      'export function Banner({ msg, props }: { msg: string; props: Record<string, unknown> }) {',
+      '  return (',
+      '    <>',
+      '      <div role="status">{/* show */ msg}{/* end */}</div>',
+      '      <p role={"alert"}>{msg}</p>',
+      '      <div role={`status`} hidden={false}>{msg}</div>',
+      '      <div role="status">{/* only comment */}</div>',
+      '      <div role="status"></div>',
+      '      <div role="status" />',
+      '      <P role="status">Custom component</P>',
+      '      <div role="status" className="sr-only">{msg}</div>',
+      '      <div role="alert" style={{ padding: 8 }}>{msg}</div>',
+      '      <div role="status" {...props}>{msg}</div>',
+      '      <div role="status" data-slot="banner">{msg}</div>',
+      '      <div role="status" hidden>{msg}</div>',
+      '      <div role="status" aria-hidden={"true"}>{msg}</div>',
+      '    </>',
+      '  );',
+      '}',
+    ].join('\n'),
+    'App.vue': [
+      '<template>',
+      '  <div :role="\'status\'">{{ msg }}</div>',
+      '  <div role="alert">Scoped alert styled</div>',
+      '  <div role="status" v-bind="{ class: \'p-4\' }">{{ msg }}</div>',
+      '  <p role="status" :id="\'banner\'">Styled via bound id</p>',
+      '  <div role="status" :hidden="true">{{ msg }}</div>',
+      '  <div role="status" :aria-hidden="true">{{ msg }}</div>',
+      '</template>',
+      '<style scoped>[role="alert"] { padding: 8px; }</style>',
+    ].join('\n'),
+    'Card.svelte': [
+      '<script>let style = "padding: 8px";</script>',
+      '<div role="status" {style}>Saved</div>',
+      '<div role="alert">Scoped alert in Card.svelte</div>',
+      '<style>[role="alert"] { padding: 8px; }</style>',
+    ].join('\n'),
+    'Other.svelte': '<div role="alert">Unstyled alert in neighbor</div>',
+    'page.html': '<style>:global([role="status"]) { padding: 8px; }</style><div role="status" hidden="until-found">Hidden HTML</div>',
+    'styles.css': [
+      '.scoped-only [role="status"] { padding: 8px; }',
+      '@media print { [role="status"] { padding: 8px; } }',
+      '@supports not (display: block) { [role="status"] { padding: 8px; } }',
+      ':not(.a, [role="status"], .b) { padding: 8px; }',
+      '[data-label="a,[role=status],b"] { padding: 8px; }',
+      '[role="STATUS"] { padding: 8px; }',
+      '[role="status"] { @debug "; @apply p-2"; }',
+    ].join('\n'),
+  });
+  const report = scanVisual(root);
+  const hits = report.findings.filter(({ rule }) => rule === 'unstyled-status-region');
+  assert.deepEqual(hits.map(({ file, line, severity }) => [file, line, severity]), [
+    ['App.vue', 2, 'low'],
+    ['Banner.tsx', 5, 'low'],
+    ['Banner.tsx', 6, 'low'],
+    ['Banner.tsx', 7, 'low'],
+    ['Other.svelte', 1, 'low'],
+  ]);
+  const strictCli = spawnSync(process.execPath, [visualScript, root, '--strict', '--json'], { encoding: 'utf8' });
+  assert.equal(strictCli.status, 0, strictCli.stderr);
+
+  const styledByCss = fixture(t, {
+    'styles.css': '@layer components { [role="status"] { @apply block p-2; } }\n[role="ALERT" i] { padding: 8px; }',
+    'page.html': '<div role="status">Saved</div>\n<div role="alert">Warn</div>\n<p role="alert">Also styled</p>',
+  });
+  assert.deepEqual(scanVisual(styledByCss).findings.filter(({ rule }) => rule === 'unstyled-status-region'), []);
+});

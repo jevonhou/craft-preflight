@@ -13,6 +13,7 @@ Capture/inspect all needed states in **one batched pass**, fix root causes in **
 2. **Step 2 · 100% Alignment, Typography & Asset Sweep**:
    - Trace vertical left/right rails and horizontal baselines across headers, cards, forms, and adjacent sibling regions.
    - Check CJK/Latin line-height, numeric alignment (`tabular-nums`), long-string truncation/overflow, SVG icon breathing room (`45–55%`), and image sharpness/cropping (zero blur, distortion, or white halos).
+   - **Beyond default resting screens**: Inspect conditionally rendered overlays and `role="status"` / `role="alert"` regions in their **active rendered state** for legibility, occlusion, and border/radius clipping *(run the full 4-state interaction loop in `craft-ux-motion`)*.
 3. **Step 3 · Dark Mode Parity Check** *(whenever dark theme is supported)*:
    - Inspect every surface, border, input, popover, chart, badge, and raster image in dark mode. Catch unadapted bright white slabs, invisible dark ink, harsh neon saturation, or white-edged transparent images.
 4. **Step 4 · Narrow Mobile Check (`375–390px`)** *(for responsive web/mobile UI)*:
@@ -27,7 +28,7 @@ Capture/inspect all needed states in **one batched pass**, fix root causes in **
 | Axis | What to Verify Live | Blocker (Fail) vs Polish |
 | :--- | :--- | :--- |
 | **1. Hierarchy & Focus** | Primary CTA clarity, heading-to-body contrast, visual clutter | **Blocker**: Primary action buried or indistinguishable; **Polish**: Demote competing accent buttons |
-| **2. Alignment & Margins** | Shared grid rails, `inner < padding <= outer` rhythm, safe viewport/canvas edges | **Blocker**: Overlapping elements or unintended edge-clipping (excluding intentional full-bleed media); **Polish**: 1–3px alignment drift or uneven sibling gaps |
+| **2. Alignment & Margins** | Shared grid rails, `inner < padding <= outer` rhythm, safe viewport/canvas edges, conditional layer stacking | **Blocker**: Overlapping/occluded text (e.g. unlayered overlay or mirror covering input text) or unintended edge/border-radius clipping (excluding intentional full-bleed media); **Polish**: 1–3px alignment drift or uneven sibling gaps |
 | **3. Typography & Wrapping** | Scale, CJK/Latin line height, `tabular-nums`, truncation, long strings | **Blocker**: Text clipped/unreadable or breaks layout; **Polish**: Tighten display tracking, align numbers |
 | **4. Contrast & Themes** | WCAG AA `>= 4.5:1` body / `>= 3:1` large & borders in Light and Dark | **Blocker**: Washed-out illegible text or broken dark-mode surfaces; **Polish**: Refine subtle border/surface stepping |
 | **5. Icons & Media** | Consistent SVG icons, container breathing room, `alt`, aspect ratio, DPR sharpness | **Blocker**: Broken/stretched images, missing informative `alt`, raw Emoji replacing functional chrome (when not exempted by `DESIGN.md`/content); **Polish**: Balance optical centering & stroke weight |
@@ -57,6 +58,7 @@ The three verdicts are **strictly mutually exclusive** (evaluate in order):
   - `emoji-as-ui-icon`: X -> Y
   - `small-hit-target`: X -> Y
   - `dark-mode-gap`: X -> Y
+  - `unstyled-status-region`: X -> Y
   - `hardcoded-design-tokens`: X -> Y
 - **Fixes Applied** *(grouped by Blocker / Polish, noting adjacent regions cleaned)*:
   1. [Blocker] <Before -> After>

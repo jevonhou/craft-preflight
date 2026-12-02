@@ -77,6 +77,7 @@ Baseline issues surfaced automatically:
 - `emoji-as-ui-icon` (`medium`): Raw Emoji inside interactive/UI chrome (`<button>`, `<a>`, headings, tabs, nav, badges).
 - `small-hit-target` (`medium`): Interactive controls declaring `< 32px` on either width or height without valid safe target fallbacks.
 - `dark-mode-gap` (`medium`): Hardcoded light utilities (`bg-white`, `text-gray-900`, `border-gray-200`) missing matching `dark:*` color overrides in dark-mode repositories.
+- `unstyled-status-region` (`low`): Bare non-empty `<div role="status|alert">` / `<p role="status|alert">` lacking styling attributes, spread/shorthand hooks, or matching `[role="status"|"alert"]` CSS rules — early lead to inspect layout, contrast, and container clipping live.
 - `hardcoded-design-tokens` (`low`): Scattered raw hex colors or arbitrary pixel font sizes without centralized `:root` / `@theme` tokens.
 
 ---
