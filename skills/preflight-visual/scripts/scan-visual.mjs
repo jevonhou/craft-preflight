@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createErrorCodeCheck } from './error-code-leak.mjs';
+import { formatMarkdown, parseCli, resolveScope, uniqueSourceFiles } from './visual-cli.mjs';
 
 const STYLE_EXTENSIONS = new Set(['.css', '.scss', '.sass', '.less']);
 const SCRIPT_EXTENSIONS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
-const EXTENSIONS = new Set([...STYLE_EXTENSIONS, ...SCRIPT_EXTENSIONS, '.html', '.htm', '.xml', '.vue', '.svelte']);
+const INLINE_SCRIPT_EXTENSIONS = new Set(['.html', '.htm', '.vue', '.svelte']);
+const EXTENSIONS = new Set([...STYLE_EXTENSIONS, ...SCRIPT_EXTENSIONS, ...INLINE_SCRIPT_EXTENSIONS, '.xml']);
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const SKIPPED_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', 'out', 'coverage', '.nuxt',
@@ -96,14 +99,14 @@ function maskQuotedStrings(cssDecls) {
   return cssDecls.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, (s) => s.replace(/[^\r\n]/g, ' '));
 }
 
-function skipQuoted(source, start, js = false) {
+function skipQuoted(source, start, js = false, interpolation) {
   const quote = source[start];
   for (let i = start + 1; i < source.length; i += 1) {
     const ch = source[i];
     if (ch === quote) return i + 1;
     if (ch === '\\') i += 1;
     else if (quote === '`' && ch === '$' && source[i + 1] === '{') {
-      i = scanScript(source, i + 2, true) - 1;
+      i = scanScript(source, i + 2, true, interpolation) - 1;
     } else if (js && quote !== '`' && /[\r\n]/.test(ch)) return i;
   }
   return source.length;
@@ -114,14 +117,15 @@ function canStartExpression(source, end) {
     || /(?:^|[^\w$])(?:return|yield|throw|case|default)$/.test(source.slice(Math.max(0, end - 8), end));
 }
 
-function scanScript(source, start, inExpression, scanJsx, onComment) {
+function scanScript(source, start, inExpression, { scanJsx, onComment, onIdentifier, onClosingTag } = {}) {
   let braces = inExpression ? 1 : 0;
   let preceding = start;
+  const identifier = /[$\p{ID_Continue}\u200c\u200d]+/uy;
   const regexLiteral = /\/(?:\\[^\r\n]|\[(?:\\[^\r\n]|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
   for (let i = start; i < source.length;) {
     const ch = source[i];
     if (ch === '"' || ch === "'" || ch === '`') {
-      i = skipQuoted(source, i, true);
+      i = skipQuoted(source, i, true, ch === '`' ? { scanJsx, onIdentifier, onClosingTag } : undefined);
     } else if (source.startsWith('//', i) || source.startsWith('/*', i)) {
       const lineComment = source[i + 1] === '/';
       const end = lineComment ? source.indexOf('\n', i + 2) : source.indexOf('*/', i + 2);
@@ -133,6 +137,15 @@ function scanScript(source, start, inExpression, scanJsx, onComment) {
       i += 1;
       continue;
     } else {
+      if (onIdentifier) {
+        identifier.lastIndex = i;
+        if (identifier.test(source)) {
+          onIdentifier(i, preceding);
+          i = preceding = identifier.lastIndex;
+          continue;
+        }
+      }
+      if (ch === '<' && source[i + 1] === '/') onClosingTag?.(i);
       if (ch === '<' && scanJsx && (preceding === start || canStartExpression(source, preceding))) {
         const end = scanJsx(i);
         if (end > i) { i = preceding = end; continue; }
@@ -153,18 +166,21 @@ function scanScript(source, start, inExpression, scanJsx, onComment) {
 function stripScriptComments(source) {
   const parts = [];
   let offset = 0;
-  scanScript(source, 0, false, undefined, (start, end) => {
-    parts.push(source.slice(offset, start), source.slice(start, end).replace(/[^\r\n]/g, ' '));
-    offset = end;
+  scanScript(source, 0, false, {
+    onComment(start, end) {
+      parts.push(source.slice(offset, start), source.slice(start, end).replace(/[^\r\n]/g, ' '));
+      offset = end;
+    },
   });
   return offset ? parts.join('') + source.slice(offset) : source;
 }
 
-function readTag(source, start, jsx, ext, scanAttributeJsx) {
+function readTag(source, start, jsx, ext, scriptOptions) {
   const header = /<(\/?)([a-z][\w:.-]*)?(?=[\s/>])/iy;
   header.lastIndex = start;
   const match = header.exec(source);
   if (!match || (!match[2] && source[header.lastIndex] !== '>')) return null;
+  const isComponent = jsx && /^[A-Z]/.test(match[2] ?? '');
   const name = match[2]?.toLowerCase() ?? '';
   const attrs = new Map();
   const expressions = [];
@@ -173,12 +189,13 @@ function readTag(source, start, jsx, ext, scanAttributeJsx) {
   let i = header.lastIndex;
   while (i < source.length) {
     if (source[i] === '>' || source.startsWith('/>', i)) {
-      return { name, attrs, expressions, start, end: i + (source[i] === '>' ? 1 : 2), closing: Boolean(match[1]), selfClosing: source[i] === '/' };
+      const selfClosing = source[i] === '/';
+      return { name, isComponent, attrs, expressions, start, end: i + (selfClosing ? 2 : 1), closing: Boolean(match[1]), selfClosing };
     }
     if (/\s/.test(source[i])) { i += 1; continue; }
     if (match[1]) return null;
     if (scriptAttrs && source[i] === '{') {
-      const end = scanScript(source, i + 1, true, scanAttributeJsx);
+      const end = scanScript(source, i + 1, true, scriptOptions);
       expressions.push(source.slice(i + 1, end - 1).trim());
       i = end;
       continue;
@@ -200,7 +217,7 @@ function readTag(source, start, jsx, ext, scanAttributeJsx) {
         value = source.slice(i + 1, end - 1);
         i = end;
       } else if (scriptAttrs && quote === '{') {
-        const end = scanScript(source, i + 1, true, scanAttributeJsx);
+        const end = scanScript(source, i + 1, true, scriptOptions);
         value = source.slice(i + 1, end - 1).trim();
         kind = 'expression';
         i = end;
@@ -221,6 +238,20 @@ function readTag(source, start, jsx, ext, scanAttributeJsx) {
 function readMarkup(source, ext) {
   const tags = [];
   const cssChunks = [];
+  const errorCodes = createErrorCodeCheck(source, ext, skipQuoted);
+  const { onIdentifier } = errorCodes;
+  const attributeScript = { scanJsx: scanAttributeJsx, onIdentifier };
+  // Distinguish JSX from TypeScript assertions using end tags outside strings and comments.
+  const tsClosingTags = ext === '.ts' ? new Map() : null;
+  if (tsClosingTags && source.includes('</')) {
+    scanScript(source, 0, false, {
+      onClosingTag(index) {
+        const tag = readTag(source, index, true, ext);
+        if (tag) tsClosingTags.set(tag.name, index);
+      },
+    });
+  }
+
   function makeContext(start) {
     const text = [];
     let textEnd = start;
@@ -247,25 +278,33 @@ function readMarkup(source, ext) {
 
   function scanElements(start, jsx, context) {
     const { opened, visible } = context;
-    const scanChildJsx = jsx ? (index) => scanElements(index, true, context) : undefined;
+    const childScript = jsx ? { scanJsx: (index) => scanElements(index, true, context), onIdentifier } : undefined;
     let depth = 0;
     for (let i = start; i < source.length;) {
       if (source.startsWith('<!--', i)) {
         const end = source.indexOf('-->', i + 4);
         i = end < 0 ? source.length : end + 3;
       } else if (source[i] === '<') {
-        const tag = readTag(source, i, jsx, ext, jsx ? scanAttributeJsx : undefined);
+        const tag = readTag(source, i, jsx, ext, jsx ? attributeScript : undefined);
         if (!tag) {
           if (jsx && i === start) return start;
           i += 1;
           continue;
         }
+        if (tsClosingTags && i === start && (tsClosingTags.get(tag.name) ?? -1) < tag.end) return start;
+        // A constrained TSX arrow such as <T extends object>(x: T) => ... is still script.
+        if (ext === '.tsx' && i === start && tag.attrs.has('extends') && /^\s*\(/.test(source.slice(tag.end))) return start;
         i = tag.end;
         if (!jsx && !tag.closing && !tag.selfClosing && /^(?:script|style|textarea|title)$/.test(tag.name)) {
           const endTag = new RegExp(`</${tag.name}\\s*>`, 'gi');
           endTag.lastIndex = i;
           const end = endTag.exec(source);
-          if (tag.name === 'style') {
+          if (tag.name === 'script' && INLINE_SCRIPT_EXTENSIONS.has(ext)) {
+            const offset = i;
+            scanScript(source.slice(offset, end?.index), 0, false, {
+              onIdentifier: (index, preceding) => onIdentifier(offset + index, offset + preceding),
+            });
+          } else if (tag.name === 'style') {
             const lang = tag.attrs.get('lang')?.value;
             const scoped = (ext === '.vue' && tag.attrs.has('scoped')) || ext === '.svelte' || ext === '.html' || ext === '.htm';
             cssChunks.push({ body: stripCssComments(source.slice(i, end?.index), /^(?:scss|sass|less)$/i.test(lang)), offset: i, scoped });
@@ -273,6 +312,7 @@ function readMarkup(source, ext) {
           i = end ? endTag.lastIndex : source.length;
           continue;
         }
+        errorCodes.onTag(tag);
         if (tag.closing) {
           const open = opened.get(tag.name)?.pop();
           if (open) open.bodyEnd = tag.start;
@@ -288,12 +328,14 @@ function readMarkup(source, ext) {
         }
         if (jsx && depth <= 0) return i;
       } else if (source[i] === '{' && (jsx || ext === '.svelte' || (ext === '.vue' && source[i + 1] === '{'))) {
-        i = scanScript(source, i + 1, true, scanChildJsx);
+        if (jsx) errorCodes.onChildExpression(i + 1);
+        i = scanScript(source, i + 1, true, childScript);
       } else {
         const textStart = i;
         i += 1;
         while (i < source.length && source[i] !== '<' && source[i] !== '{') i += 1;
         context.addText(textStart, i);
+        errorCodes.onText(textStart, i);
       }
     }
     return source.length;
@@ -301,14 +343,14 @@ function readMarkup(source, ext) {
 
   const context = makeContext(0);
   if (SCRIPT_EXTENSIONS.has(ext)) {
-    // Plain TypeScript uses angle brackets for type assertions and cannot contain JSX.
-    if (ext !== '.ts') scanScript(source, 0, false, (start) => scanElements(start, true, context));
+    const scanJsx = tsClosingTags?.size === 0 ? undefined : (start) => scanElements(start, true, context);
+    scanScript(source, 0, false, { scanJsx, onIdentifier });
   } else {
     scanElements(0, false, context);
   }
   context.finish();
   tags.sort((a, b) => a.start - b.start);
-  return { tags, cssChunks };
+  return { tags, cssChunks, errorCodeFindings: errorCodes.findings };
 }
 
 // Retain only the direct spans owned by each block, with their original offsets.
@@ -763,7 +805,7 @@ function collectCssThemeOverrides(filesData, repo) {
 }
 
 function prepareFile(source, ext) {
-  const { tags, cssChunks } = STYLE_EXTENSIONS.has(ext)
+  const { tags, cssChunks, errorCodeFindings = [] } = STYLE_EXTENSIONS.has(ext)
     ? { tags: [], cssChunks: [{ body: stripCssComments(source, ext !== '.css'), offset: 0, scoped: false }] }
     : readMarkup(source, ext);
   const cssBlocks = cssChunks.flatMap(({ body, offset, scoped = false }) => extractCssBlocksLinear(body).map((block) => {
@@ -776,10 +818,10 @@ function prepareFile(source, ext) {
       declarations: spans.flatMap((span) => readDeclarations(span.body, span.offset)),
     };
   }));
-  return { tags, cssBlocks, styledRoles: new Set() };
+  return { tags, cssBlocks, errorCodeFindings, styledRoles: new Set() };
 }
 
-function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) {
+function scanFile({ source, relFile, ext, cssBlocks, tags, errorCodeFindings, styledRoles }, repo) {
   const locate = indexToLineMapper(source);
   const findings = [];
   const seen = new Set();
@@ -791,6 +833,8 @@ function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) 
     seen.add(key);
     findings.push({ rule, severity, file: relFile, line, snippet, detail });
   };
+
+  for (const { index, rule, severity, detail } of errorCodeFindings) add(index, rule, severity, detail);
 
   for (const { selector, spans, declarations } of cssBlocks) {
     const isTokenBlock = /^@theme\b|:root\b|\[data-theme/i.test(selector);
@@ -844,7 +888,7 @@ function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) 
   }
 
   if (tags.length) {
-    for (const { name: tag, attrs, expressions, start: tagIndex, end, bodyEnd, visible } of tags) {
+    for (const { name: tag, isComponent, attrs, expressions, start: tagIndex, end, bodyEnd, visible } of tags) {
       if (attrs.get('data-theme')?.value === 'dark') repo.darkModeEnabled = true;
 
       if (tag === 'img') {
@@ -869,7 +913,7 @@ function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) 
         }
       }
 
-      if ((tag === 'div' || tag === 'p') && !(SCRIPT_EXTENSIONS.has(ext) && /^[A-Z]/.test(source[tagIndex + 1] ?? ''))) {
+      if ((tag === 'div' || tag === 'p') && !isComponent) {
         const readStaticString = (attr, bound) => {
           if (!attr) return '';
           if (bound || attr.kind === 'expression') {
@@ -1139,11 +1183,8 @@ function scanFile({ source, relFile, ext, cssBlocks, tags, styledRoles }, repo) 
   return findings;
 }
 
-export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
-  const target = path.resolve(targetDir);
-  if (!fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`Not a directory: ${target}`);
-  }
+export function scanVisual(targetDirs = '.', { maxFiles = 2000 } = {}) {
+  const { targets, inputs, base } = resolveScope(targetDirs);
 
   const findings = [];
   const repo = {
@@ -1163,12 +1204,12 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
   const filesData = [];
   let filesScanned = 0;
   let skippedByMaxFiles = 0;
-  for (const filename of sourceFiles(target)) {
+  for (const filename of uniqueSourceFiles(inputs, EXTENSIONS, sourceFiles)) {
     if (filesScanned >= maxFiles) {
       skippedByMaxFiles += 1;
       continue;
     }
-    const relFile = path.relative(target, filename).split(path.sep).join('/');
+    const relFile = path.relative(base, filename).split(path.sep).join('/');
     const ext = path.extname(filename).toLowerCase();
     const source = fs.readFileSync(filename, 'utf8');
     filesData.push({ relFile, ext, source, ...prepareFile(source, ext) });
@@ -1233,7 +1274,8 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
   }
 
   return {
-    target,
+    target: targets.length === 1 ? targets[0] : base,
+    ...(targets.length > 1 ? { targets } : {}),
     filesScanned,
     skippedByMaxFiles,
     truncated: skippedByMaxFiles > 0,
@@ -1246,56 +1288,6 @@ export function scanVisual(targetDir = '.', { maxFiles = 2000 } = {}) {
     },
     findings,
   };
-}
-
-function formatMarkdown(report) {
-  const { target, filesScanned, skippedByMaxFiles, truncated, summary, findings } = report;
-  const lines = [
-    '# Visual Preflight Scan',
-    '',
-    `Target: ${target}`,
-    `Files scanned: ${filesScanned}${truncated ? ` (TRUNCATED: ${skippedByMaxFiles} files skipped due to --max-files limit)` : ''} | Dark mode detected: ${summary.darkModeDetected ? 'yes' : 'no'}`,
-    '',
-    '| Rule | Findings |',
-    '| :--- | ---: |',
-    `| Total (high: ${summary.bySeverity.high}, medium: ${summary.bySeverity.medium}, low: ${summary.bySeverity.low}) | ${summary.totalFindings} |`,
-  ];
-  for (const [rule, count] of Object.entries(summary.byRule)) {
-    lines.push(`| ${rule} | ${count} |`);
-  }
-  for (const [rule, count] of Object.entries(summary.byRule)) {
-    lines.push('', `## ${rule}`);
-    const list = findings.filter((item) => item.rule === rule);
-    for (const item of list.slice(0, 25)) {
-      const loc = item.line ? `${item.file}:${item.line}` : item.file;
-      lines.push(`- [${item.severity}] \`${loc}\` — ${item.detail}`);
-    }
-    if (count > 25) lines.push(`- ...and ${count - 25} more.`);
-  }
-  return `${lines.join('\n')}\n`;
-}
-
-function parseCli(argv) {
-  const opts = { target: '.', json: false, strict: false, maxFiles: 2000 };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--json') opts.json = true;
-    else if (arg === '--strict') opts.strict = true;
-    else if (arg === '--max-files') {
-      const parsed = Number(argv[i + 1]);
-      if (!Number.isInteger(parsed) || parsed < 1) throw new Error('--max-files requires a positive integer');
-      opts.maxFiles = parsed;
-      i += 1;
-    } else if (arg === '-h' || arg === '--help') {
-      process.stdout.write('Usage: node scan-visual.mjs [target-dir] [--json] [--strict] [--max-files N]\n');
-      return null;
-    } else if (arg.startsWith('-')) {
-      throw new Error(`Unknown option: ${arg}`);
-    } else {
-      opts.target = arg;
-    }
-  }
-  return opts;
 }
 
 function isExecutedDirectly() {
@@ -1311,9 +1303,12 @@ if (isExecutedDirectly()) {
   try {
     const opts = parseCli(process.argv.slice(2));
     if (opts) {
-      const report = scanVisual(opts.target, { maxFiles: opts.maxFiles });
+      const report = scanVisual(opts.targets, { maxFiles: opts.maxFiles });
+      if (opts.strict && report.filesScanned === 0) {
+        report.summary.warning = 'No supported frontend files were scanned. Check the target paths and file types.';
+      }
       process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : formatMarkdown(report));
-      if (opts.strict && (report.summary.bySeverity.high > 0 || report.truncated)) {
+      if (opts.strict && (report.filesScanned === 0 || report.summary.bySeverity.high > 0 || report.truncated)) {
         process.exitCode = 1;
       }
     }

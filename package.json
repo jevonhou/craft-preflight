@@ -13,7 +13,7 @@
     "node": ">=18.13.0"
   },
   "scripts": {
-    "test": "node --test tests/scanners.test.mjs",
+    "test": "node --test tests/scanners.test.mjs tests/visual-error-leak.test.mjs",
     "scan:fonts": "node skills/preflight-fonts/scripts/scan-fonts.mjs",
     "scan:visual": "node skills/preflight-visual/scripts/scan-visual.mjs"
   },

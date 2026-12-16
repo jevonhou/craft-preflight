@@ -40,11 +40,12 @@ Match audit depth and write permissions strictly to user intent — never turn a
 - **Full-Canvas Pre-Ship Polish Mode** (user explicitly asks to polish/fix the whole app or page before shipping):
   - Read `DESIGN.md` / existing tokens first (if present), run the static scanner, unify drifting tokens at the single source of truth, audit across all 7 visual axes, and execute one bounded batched live inspection across Desktop, Mobile (`375–390px`), and Light/Dark themes.
 
-**Four Non-Negotiable Guardrails:**
+**Five Non-Negotiable Guardrails:**
 1. **Verify reality before editing**: Treat visual feedback as evidence, never defend the previous output — yet always inspect actual code and rendered pixels first. If reality differs from the report, state what you observed before modifying code.
 2. **Refinement preserves established brand direction**: Never flatten a user-chosen bold, brutalist, editorial, playful, or high-contrast visual identity into bland default minimalism. Fix craft defects **within** the project's visual world; ask before altering brand palette or visual direction.
 3. **Never trade substance for hollow emptiness**: Stripping cheap AI chrome (redundant cards, hard divider lines, gradients, Emoji icons) is only half the job — replace it with crisp typographic hierarchy, aligned rails, subtle surface elevation, and well-proportioned content so the layout never feels thin or empty.
-4. **Bounded verification passes**: Inspect in one batched sweep (all needed viewports/themes together), fix root causes in one consolidated batch, and run at most **one** confirmation pass before closing out.
+4. **Bounded verification passes**: Inspect in one batched sweep (all needed viewports/themes/branches together), fix root causes in one consolidated batch, and run at most **one** confirmation pass before closing out.
+5. **Delete-First on explicit direction rejection**: When the user explicitly rejects the current UI/visual direction (e.g., *"太工程味 / 重做"*), stop reskinning bloated cards or CSS shells and run `craft-architecture`'s **Delete-First Stop Line** assessment (replace the view/style shell cleanly while keeping verified data contracts intact) before editing.
 
 ---
 
@@ -66,12 +67,13 @@ Never critique a dense productivity tool with landing-page emptiness, nor ship a
 Run the bundled zero-dependency scanner before inspecting or editing:
 
 ```bash
-node <this-skill-dir>/scripts/scan-visual.mjs <target-path>
+node <this-skill-dir>/scripts/scan-visual.mjs <target-path> [extra-target-paths...]
 ```
 
-Use `--strict` to fail on `high`-severity defects or `--max-files` truncation; use `--json` for structured output.
+Use `--strict` to fail on `high`-severity defects, `--max-files` truncation, or `filesScanned === 0` (preventing false PASS on empty/wrong scopes); use `--json` for structured output.
 
 Baseline issues surfaced automatically:
+- `raw-error-code-leak` (`high` / `medium`): `high` when JSX/TSX text children render raw unmapped `{error.code}` / `{err.code}` / `{*.errorCode}` or user-facing alert/toast APIs output raw internal error codes; `medium` when UI text hardcodes internal error-code suffix literals (e.g., `CODEX_MANAGED_EXEC_UNAVAILABLE`, `ERR_*`) outside `<code>`/`<pre>`.
 - `low-contrast-text` (`high` / `medium`): Real WCAG 2.1 contrast calculation on CSS + Tailwind pairs (including `dark:` variants and `/alpha` compositing) plus washed-out gray text warnings.
 - `img-missing-alt` (`high`): `<img>` tags missing valid `alt` attributes (`alt=""` for purely decorative imagery).
 - `emoji-as-ui-icon` (`medium`): Raw Emoji inside interactive/UI chrome (`<button>`, `<a>`, headings, tabs, nav, badges).
@@ -101,5 +103,5 @@ Audit every screen in scope across 7 axes:
 
 1. **Fix at the Single Source of Truth** *(only when code edits are authorized; skip edits in Read-Only Audit Mode)*: Consolidate semantic CSS variables / theme tokens (`--surface`, `--ink`, `--ink-muted`, `--border`) and shared components first — avoid one-off `!important` patches. Clean up adjacent siblings along the same alignment axis within authorized scope.
 2. **Re-run `scan-visual.mjs`** to confirm targeted static findings dropped to `0` (or explicitly note justified exceptions).
-3. **Execute the 4-Step Live Inspection** in [canvas-qa-matrix.md](./references/canvas-qa-matrix.md) on the real rendered app or exported artifact (zoomed-out focal balance → 100% rail/truncation check → Dark Mode check → `375–390px` Mobile check). Never claim visual checks passed without looking at rendered output.
+3. **Execute the 4-Step Live Inspection + Orthogonal Branch Matrix** in [canvas-qa-matrix.md](./references/canvas-qa-matrix.md) on the real rendered app or exported artifact (zoomed-out focal balance → 100% rail/truncation + orthogonal coverage across affected entries, conditional render branches, and empty/error states → Dark Mode check → `375–390px` Mobile check). Never claim visual checks passed without looking at rendered output across every affected independent render branch.
 4. **Deliver a Clear Preflight Verdict**: Report `PASS`, `FIX REQUIRED`, or `BLOCK` (separating **Blockers** from **Polish** items), static scan before/after deltas, and exact environments visually verified vs unverified. Respect repository commit rules — never auto-commit or push unless explicitly authorized.
